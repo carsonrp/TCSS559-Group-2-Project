@@ -1,0 +1,282 @@
+{
+  "info": {
+    "name": "MeetingLoop Notification Service API",
+    "description": "REST API requests for the independently deployed Notification Service. Successful lifecycle requests send real email through the configured provider; set testRecipientEmail to a mailbox you control before running them.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Notification Service health",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Notification Service is healthy', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().service).to.eql('notification-service'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{notificationBaseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Authorization and validation",
+      "item": [
+        {
+          "name": "Reject missing bearer token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing token returns 401', function () { pm.response.to.have.status(401); pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"title\": \"Postman notification validation\"\n  }\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/created"
+          }
+        },
+        {
+          "name": "Reject invalid bearer token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid token returns 401', function () { pm.response.to.have.status(401); pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer invalid-postman-test-token" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"title\": \"Postman invalid token test\"\n  }\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/created"
+          }
+        },
+        {
+          "name": "Reject malformed notification payload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing meeting title returns 422', function () { pm.response.to.have.status(422); pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {}\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/created"
+          }
+        },
+        {
+          "name": "Reject unsupported notification type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unsupported type returns 422', function () { pm.response.to.have.status(422); pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"title\": \"Postman unsupported event\"\n  }\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/unsupported"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lifecycle emails - sends real email",
+      "description": "Each request sends an email. Configure testRecipientEmail to a mailbox you control and run only the event(s) you want to test.",
+      "item": [
+        {
+          "name": "Meeting created",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created notification sent', function () { pm.response.to.have.status(202); pm.expect(pm.response.json().data.sent).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"id\": 17,\n    \"title\": \"Postman created notification\",\n    \"start_time\": \"2026-11-18T10:00:00Z\",\n    \"end_time\": \"2026-11-18T11:00:00Z\",\n    \"organizer\": { \"name\": \"Postman Test\", \"email\": \"{{testRecipientEmail}}\" },\n    \"attendees\": []\n  }\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/created"
+          }
+        },
+        {
+          "name": "Meeting updated",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Updated notification sent', function () { pm.response.to.have.status(202); pm.expect(pm.response.json().data.sent).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"id\": 17,\n    \"title\": \"Postman updated notification\",\n    \"start_time\": \"2026-11-18T11:00:00Z\",\n    \"end_time\": \"2026-11-18T12:00:00Z\",\n    \"organizer\": { \"name\": \"Postman Test\", \"email\": \"{{testRecipientEmail}}\" },\n    \"attendees\": []\n  },\n  \"old_meeting\": { \"start_time\": \"2026-11-18T10:00:00Z\" },\n  \"reason\": \"Meeting details changed\"\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/updated"
+          }
+        },
+        {
+          "name": "Meeting deleted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted notification sent', function () { pm.response.to.have.status(202); pm.expect(pm.response.json().data.sent).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"id\": 17,\n    \"title\": \"Postman deleted notification\",\n    \"start_time\": \"2026-11-18T10:00:00Z\",\n    \"organizer\": { \"name\": \"Postman Test\", \"email\": \"{{testRecipientEmail}}\" },\n    \"attendees\": []\n  },\n  \"reason\": \"Meeting was deleted\"\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/deleted"
+          }
+        },
+        {
+          "name": "Meeting blocked by dependency",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked notification sent', function () { pm.response.to.have.status(202); pm.expect(pm.response.json().data.sent).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"id\": 17,\n    \"title\": \"Postman blocked notification\",\n    \"start_time\": \"2026-11-18T10:00:00Z\",\n    \"organizer\": { \"name\": \"Postman Test\", \"email\": \"{{testRecipientEmail}}\" },\n    \"attendees\": []\n  },\n  \"old_time\": \"2026-11-18T10:00:00Z\",\n  \"reason\": \"Parent meeting is incomplete\"\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/blocked"
+          }
+        },
+        {
+          "name": "Meeting rescheduled by dependency",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rescheduled notification sent', function () { pm.response.to.have.status(202); pm.expect(pm.response.json().data.sent).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meeting\": {\n    \"id\": 17,\n    \"title\": \"Postman rescheduled notification\",\n    \"start_time\": \"2026-11-18T12:00:00Z\",\n    \"end_time\": \"2026-11-18T13:00:00Z\",\n    \"organizer\": { \"name\": \"Postman Test\", \"email\": \"{{testRecipientEmail}}\" },\n    \"attendees\": []\n  },\n  \"old_time\": \"2026-11-18T10:00:00Z\",\n  \"new_time\": \"2026-11-18T12:00:00Z\",\n  \"reason\": \"Parent meeting was rescheduled\"\n}"
+            },
+            "url": "{{notificationBaseUrl}}/notifications/rescheduled"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "notificationBaseUrl", "value": "http://localhost:3020" },
+    { "key": "internalServiceToken", "value": "" },
+    { "key": "testRecipientEmail", "value": "" }
+  ]
+}

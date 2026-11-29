@@ -64,19 +64,43 @@
       "name": "Meeting Insights",
       "item": [
         {
-          "name": "Get meeting statistics summary",
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Summary statistics returned', function () { const body = pm.response.json(); pm.response.to.have.status(200); pm.expect(body.totals).to.have.property('meetings'); pm.expect(body).to.have.property('by_status'); pm.expect(body).to.have.property('by_department'); pm.expect(body.people).to.be.an('array'); });"] } }],
+          "name": "Get meeting statistics summary - success",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Summary statistics returned', function () { const body = pm.response.json(); pm.response.to.have.status(200); pm.expect(body.dateRange.start).to.eql('2026-11-01T00:00:00.000Z'); pm.expect(body.dateRange.end).to.eql('2026-11-30T23:59:59.000Z'); pm.expect(body.totals).to.have.all.keys('meetings', 'attendees', 'uniquePeople'); pm.expect(body.attendance.averageAttendeesPerMeeting).to.be.a('number'); pm.expect(body.by_status).to.be.an('object'); pm.expect(body.by_department).to.be.an('object'); pm.expect(body.people).to.be.an('array'); if (body.people.length > 1) { pm.expect(body.people[0].meetingCount).to.be.at.least(body.people[1].meetingCount); } });"] } }],
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/meetings/stats?start=2026-11-01T00:00:00Z&end=2026-11-30T23:59:59Z"
           }
         },
         {
-          "name": "Get single meeting insights",
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Meeting insights returned', function () { const body = pm.response.json(); pm.response.to.have.status(200); pm.expect(body.data).to.have.property('meetingId'); pm.expect(body.data.attendance).to.have.property('requiredAttendees'); pm.expect(body.data.attendees).to.be.an('array'); });"] } }],
+          "name": "Get single meeting insights - success",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Meeting insights returned', function () { const body = pm.response.json(); pm.response.to.have.status(200); pm.expect(body.data).to.have.all.keys('meetingId', 'title', 'status', 'time', 'attendance', 'departments', 'attendees'); pm.expect(body.data.time).to.have.all.keys('start', 'end'); pm.expect(body.data.attendance.totalAttendees).to.eql(body.data.attendance.requiredAttendees + body.data.attendance.optionalAttendees); pm.expect(body.data.departments).to.be.an('object'); pm.expect(body.data.attendees).to.be.an('array'); body.data.attendees.forEach(function (attendee) { pm.expect(attendee).to.have.all.keys('userId', 'name', 'department', 'required'); }); });"] } }],
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/meetings/{{meetingId}}/stats"
+          }
+        },
+        {
+          "name": "Get meeting statistics summary - invalid date range",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid date range returns 422', function () { pm.response.to.have.status(422); pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'); });"] } }],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/meetings/stats?start=not-a-date&end=2026-11-30T23:59:59Z"
+          }
+        },
+        {
+          "name": "Get meeting statistics summary - reversed date range",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Reversed date range returns 422', function () { pm.response.to.have.status(422); pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'); });"] } }],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/meetings/stats?start=2026-11-30T23:59:59Z&end=2026-11-01T00:00:00Z"
+          }
+        },
+        {
+          "name": "Get meeting insights - not found",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unknown meeting returns 404', function () { pm.response.to.have.status(404); pm.expect(pm.response.json().error.code).to.eql('MEETING_NOT_FOUND'); });"] } }],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/meetings/999999/stats"
           }
         }
       ]

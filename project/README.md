@@ -119,6 +119,11 @@ npx newman run ../tests/postman/MeetingLoop.postman_collection.json
 ```
 
 Reset the database between runs, since both collections create and change data. The collections use a `baseUrl` variable, set to `http://localhost:3000`.
+For notification REST tests, start the Notification Service and import
+`tests/postman/NotificationService.postman_collection.json`. Set its
+`internalServiceToken` variable to the same token configured in both services.
+The lifecycle email requests send real mail, so set `testRecipientEmail` to a
+mailbox you control and run only the requests you intend to exercise.
 
 ## 5. Docker
 
