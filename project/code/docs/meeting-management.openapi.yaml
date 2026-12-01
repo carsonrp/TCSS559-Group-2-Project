@@ -5,27 +5,76 @@ info:
   description: Meeting lifecycle, attendee management, scheduling conflicts, and availability.
 servers:
   - url: http://localhost:3000
+security:
+  - BearerAuth: []
 tags:
+  - name: Authentication
   - name: Meetings
   - name: Attendees
   - name: Availability
   - name: Health
 paths:
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Exchange user credentials for a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+            example:
+              email: admin@example.com
+              password: Password123
+      responses:
+        '200':
+          description: Login succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties:
+                  token:
+                    type: string
+                  user:
+                    type: object
+                    required: [id, email, role]
+                    properties:
+                      id:
+                        type: integer
+                      email:
+                        type: string
+                        format: email
+                      role:
+                        type: string
+        '401':
+          description: Invalid email or password.
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /health:
     get:
       tags: [Health]
       summary: Check service health
+      security: []
       responses:
         '200':
-          description: Service status and process uptime.
+          description: Service health status.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthStatus'
               example:
                 status: ok
-                service: MeetingLoop
-                uptime: 123.45
   /api/meetings:
     post:
       tags: [Meetings]
@@ -316,6 +365,7 @@ paths:
     post:
       tags: [Availability]
       summary: Create an availability slot
+      security: []
       requestBody:
         required: true
         content:
@@ -343,6 +393,7 @@ paths:
     get:
       tags: [Availability]
       summary: Get all availability slots for a user
+      security: []
       responses:
         '200':
           description: User availability.
@@ -362,6 +413,7 @@ paths:
     delete:
       tags: [Availability]
       summary: Delete an availability slot
+      security: []
       parameters:
         - in: path
           name: id
@@ -377,6 +429,11 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     MeetingId:
       in: path
@@ -388,17 +445,11 @@ components:
   schemas:
     HealthStatus:
       type: object
-      required: [status, service, uptime]
+      required: [status]
       properties:
         status:
           type: string
           example: ok
-        service:
-          type: string
-          example: MeetingLoop
-        uptime:
-          type: number
-          description: Process uptime in seconds.
     ErrorEnvelope:
       type: object
       required: [error]

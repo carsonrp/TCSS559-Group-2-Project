@@ -1,0 +1,97 @@
+openapi: 3.0.3
+info:
+  title: MeetingLoop GraphQL and AI Services
+  version: 1.0.0
+  description: GraphQL meeting facade and configured LLM adapter APIs.
+servers:
+  - url: http://localhost:3030
+tags:
+  - name: GraphQL
+  - name: AI
+  - name: Health
+paths:
+  /health:
+    servers:
+      - url: http://localhost:3030
+      - url: http://localhost:3040
+    get:
+      tags: [Health]
+      summary: Check GraphQL Service health
+      responses:
+        '200':
+          description: Service is healthy.
+          content:
+            application/json:
+              example:
+                status: ok
+  /graphql:
+    servers:
+      - url: http://localhost:3030
+    post:
+      tags: [GraphQL]
+      summary: Execute a GraphQL operation
+      description: >
+        Meeting reads are forwarded to Meeting Management. Include the same
+        Authorization Bearer JWT required by the Monolith APIs.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                variables:
+                  type: object
+                operationName:
+                  type: string
+            example:
+              query: query { meetings { id title status } }
+      responses:
+        '200':
+          description: GraphQL result, including resolver errors when returned.
+        '400':
+          description: Query text is missing.
+  /assistant:
+    servers:
+      - url: http://localhost:3040
+    post:
+      tags: [AI]
+      summary: Generate an assistant response from the configured LLM API
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+                  minLength: 1
+                  maxLength: 10000
+            example:
+              prompt: Summarize the meeting's open action items.
+      responses:
+        '200':
+          description: LLM response text.
+          content:
+            application/json:
+              example:
+                response: The team has three outstanding action items.
+        '422':
+          description: Invalid prompt.
+        '502':
+          description: LLM API request or response failed.
+        '503':
+          description: LLM API settings are missing.
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

@@ -2,7 +2,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { ServiceError } from './errors.js';
 
-dotenv.config();
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || '../../.env' });
 const { Pool } = pg;
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
@@ -19,20 +19,31 @@ pool.on('error', (error) => {
 
 export async function createEvent(event) {
   const result = await pool.query(
-    `INSERT INTO calendar_events (meeting_id, start_time, end_time, status)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO calendar_events
+       (meeting_id, start_time, end_time, status, title, description, sync_status)
+     VALUES ($1, $2, $3, $4, $5, $6, 'pending')
      ON CONFLICT (meeting_id) DO UPDATE
        SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,
-           status = EXCLUDED.status, updated_at = NOW()
-     RETURNING id, meeting_id, start_time, end_time, status, created_at, updated_at`,
-    [event.meeting_id, event.start_time, event.end_time, event.status ?? 'scheduled']
+           status = EXCLUDED.status, title = EXCLUDED.title,
+           description = EXCLUDED.description, sync_status = 'pending', updated_at = NOW()
+     RETURNING id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+               sync_status, created_at, updated_at`,
+    [
+      event.meeting_id,
+      event.start_time,
+      event.end_time,
+      event.status ?? 'scheduled',
+      event.title,
+      event.description,
+    ]
   );
   return result.rows[0];
 }
 
 export async function findEventById(id) {
   const result = await pool.query(
-    `SELECT id, meeting_id, start_time, end_time, status, created_at, updated_at
+    `SELECT id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+            sync_status, created_at, updated_at
      FROM calendar_events WHERE id = $1`,
     [id]
   );
@@ -41,7 +52,8 @@ export async function findEventById(id) {
 
 export async function findEventByMeetingId(meetingId) {
   const result = await pool.query(
-    `SELECT id, meeting_id, start_time, end_time, status, created_at, updated_at
+    `SELECT id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+            sync_status, created_at, updated_at
      FROM calendar_events WHERE meeting_id = $1`,
     [meetingId]
   );
@@ -54,10 +66,21 @@ export async function updateEvent(id, event) {
      SET start_time = COALESCE($2, start_time),
          end_time = COALESCE($3, end_time),
          status = COALESCE($4, status),
+         title = COALESCE($5, title),
+         description = COALESCE($6, description),
+         sync_status = 'pending',
          updated_at = NOW()
      WHERE id = $1
-     RETURNING id, meeting_id, start_time, end_time, status, created_at, updated_at`,
-    [id, event.start_time ?? null, event.end_time ?? null, event.status ?? null]
+     RETURNING id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+               sync_status, created_at, updated_at`,
+    [
+      id,
+      event.start_time ?? null,
+      event.end_time ?? null,
+      event.status ?? null,
+      event.title ?? null,
+      event.description ?? null,
+    ]
   );
   return result.rows[0] ?? null;
 }
@@ -68,10 +91,21 @@ export async function updateEventByMeetingId(meetingId, event) {
      SET start_time = COALESCE($2, start_time),
          end_time = COALESCE($3, end_time),
          status = COALESCE($4, status),
+         title = COALESCE($5, title),
+         description = COALESCE($6, description),
+         sync_status = 'pending',
          updated_at = NOW()
      WHERE meeting_id = $1
-     RETURNING id, meeting_id, start_time, end_time, status, created_at, updated_at`,
-    [meetingId, event.start_time ?? null, event.end_time ?? null, event.status ?? null]
+     RETURNING id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+               sync_status, created_at, updated_at`,
+    [
+      meetingId,
+      event.start_time ?? null,
+      event.end_time ?? null,
+      event.status ?? null,
+      event.title ?? null,
+      event.description ?? null,
+    ]
   );
   return result.rows[0] ?? null;
 }
@@ -84,6 +118,30 @@ export async function deleteEvent(id) {
 export async function deleteEventByMeetingId(meetingId) {
   const result = await pool.query('DELETE FROM calendar_events WHERE meeting_id = $1 RETURNING id', [meetingId]);
   return result.rowCount > 0;
+}
+
+export async function updateSyncState(meetingId, { google_event_id, sync_status }) {
+  const result = await pool.query(
+    `UPDATE calendar_events
+     SET google_event_id = $2, sync_status = $3, updated_at = NOW()
+     WHERE meeting_id = $1
+     RETURNING id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+               sync_status, created_at, updated_at`,
+    [meetingId, google_event_id ?? null, sync_status]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function markEventCancelled(meetingId) {
+  const result = await pool.query(
+    `UPDATE calendar_events
+     SET status = 'cancelled', sync_status = 'pending', updated_at = NOW()
+     WHERE meeting_id = $1
+     RETURNING id, meeting_id, start_time, end_time, status, title, description, google_event_id,
+               sync_status, created_at, updated_at`,
+    [meetingId]
+  );
+  return result.rows[0] ?? null;
 }
 
 export async function findAvailabilityRows(userIds) {
@@ -121,6 +179,20 @@ export function closePool() {
   return pool.end();
 }
 
+export async function waitForDatabase() {
+  let delay = 1000;
+  while (true) {
+    try {
+      await pool.query('SELECT 1');
+      return;
+    } catch (error) {
+      console.error(`Calendar Service PostgreSQL is not ready; retrying in ${delay}ms:`, error.message);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 15000);
+    }
+  }
+}
+
 export function validateEvent(event) {
   if (!event || typeof event !== 'object' || Array.isArray(event)) {
     throw new ServiceError('Event body must be an object', 422, 'VALIDATION_ERROR');
@@ -139,6 +211,8 @@ export function validateEvent(event) {
     start_time: start.toISOString(),
     end_time: end.toISOString(),
     status: status.trim(),
+    title: typeof event.title === 'string' ? event.title.trim() : null,
+    description: typeof event.description === 'string' ? event.description : null,
   };
 }
 
@@ -150,7 +224,10 @@ export default {
   findBusyTimes,
   findEventById,
   findEventByMeetingId,
+  markEventCancelled,
   findExistingUserIds,
   updateEvent,
   updateEventByMeetingId,
+  updateSyncState,
+  waitForDatabase,
 };

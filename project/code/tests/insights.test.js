@@ -1,5 +1,5 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import {
   checkWorkingHours,
@@ -131,7 +131,7 @@ test('computeSummary totals hours and leaves cancelled meetings out of the load 
     summary.by_department.map((d) => d.department),
     ['Engineering', 'Product']
   );
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+});
 
 const insightsRepository = {
   findDepartmentCounts: jest.fn(),

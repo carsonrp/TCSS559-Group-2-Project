@@ -16,7 +16,9 @@ export const env = {
   SMTP_PASSWORD: process.env.SMTP_PASSWORD || '',
   SMTP_FROM: process.env.SMTP_FROM || '',
   CALENDAR_SERVICE_URL: process.env.CALENDAR_SERVICE_URL || '',
-  INTERNAL_SERVICE_TOKEN: process.env.INTERNAL_SERVICE_TOKEN || '',
+  JWT_SECRET: process.env.JWT_SECRET || '',
+  JWT_EXPIRATION: process.env.JWT_EXPIRATION || '1d',
+  NOTIFICATION_SERVICE_URL: process.env.NOTIFICATION_SERVICE_URL || '',
 };
 
 export default env;

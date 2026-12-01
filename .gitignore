@@ -24,7 +24,9 @@ hs_err_pid*
 replay_pid*
 project/frontend/.env
 project/code/.env
+.env
 
 # Local config and dependencies
 project/code/.env
 project/code/node_modules/
+project/code/services/**/node_modules/

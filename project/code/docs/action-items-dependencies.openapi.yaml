@@ -10,6 +10,8 @@ info:
     validation returns 422 VALIDATION_ERROR.
 servers:
   - url: http://localhost:3000
+security:
+  - BearerAuth: []
 tags:
   - name: Dependencies
   - name: Readiness
@@ -369,6 +371,11 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     MeetingId:
       in: path

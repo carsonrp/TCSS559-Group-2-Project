@@ -9,6 +9,16 @@ tags:
   - name: Calendar events
   - name: Availability
 paths:
+  /health:
+    get:
+      summary: Check Calendar Service health
+      responses:
+        '200':
+          description: Service is healthy.
+          content:
+            application/json:
+              example:
+                status: ok
   /calendar/events:
     post:
       tags: [Calendar events]
@@ -76,7 +86,7 @@ paths:
       summary: Delete an event
       responses:
         '204':
-          description: Event deleted.
+          description: Event cancelled locally and synchronized as a Google Calendar deletion.
         '404':
           $ref: '#/components/responses/NotFound'
   /calendar/events/by-meeting/{meetingId}:
@@ -113,7 +123,7 @@ paths:
       summary: Delete a meeting event by meeting id
       responses:
         '204':
-          description: Event deleted if it existed.
+          description: The local event is retained as cancelled for sync tracking.
   /calendar/availability:
     get:
       tags: [Availability]
@@ -174,6 +184,11 @@ components:
         status:
           type: string
           default: scheduled
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
     EventUpdate:
       type: object
       minProperties: 1
@@ -186,6 +201,11 @@ components:
           format: date-time
         status:
           type: string
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
     CalendarEvent:
       allOf:
         - $ref: '#/components/schemas/EventInput'
@@ -194,6 +214,12 @@ components:
           properties:
             id:
               type: integer
+            google_event_id:
+              type: string
+              nullable: true
+            sync_status:
+              type: string
+              enum: [pending, synced, failed]
             created_at:
               type: string
               format: date-time
