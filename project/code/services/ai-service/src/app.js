@@ -1,47 +1,32 @@
 import express from 'express';
-import axios from 'axios';
+import { LlmUnavailableError } from './llm/client.js';
+import { UpstreamError } from './tools/monolith.js';
+import { createRouter } from './routes.js';
 
-const app = express();
-app.use(express.json({ limit: '1mb' }));
-app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
+export function createApp({ llm, monolith }) {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
 
-app.post('/assistant', async (req, res, next) => {
-  try {
-    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
-    if (!prompt || prompt.length > 10000) {
-      return res.status(422).json({
-        error: { code: 'VALIDATION_ERROR', message: 'prompt must contain 1 to 10000 characters' },
-      });
-    }
-    const { LLM_API_URL, LLM_API_KEY, LLM_MODEL } = process.env;
-    if (!LLM_API_URL || !LLM_API_KEY || !LLM_MODEL) {
-      return res.status(503).json({
-        error: { code: 'LLM_NOT_CONFIGURED', message: 'LLM API settings are required' },
-      });
-    }
-    const response = await axios.post(LLM_API_URL, {
-      model: LLM_MODEL,
-      messages: [{ role: 'user', content: prompt }],
-    }, {
-      timeout: 15000,
-      headers: { authorization: `Bearer ${LLM_API_KEY}` },
-    });
-    const content = response.data?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string') {
-      return res.status(502).json({
-        error: { code: 'INVALID_LLM_RESPONSE', message: 'LLM API returned no assistant content' },
-      });
-    }
-    return res.status(200).json({ response: content });
-  } catch (error) {
-    return next(error);
-  }
-});
+  app.get('/health', (_req, res) => res.status(200).json({ status: 'ok', mode: llm.mode }));
+  app.use(createRouter({ llm, monolith }));
 
-app.use((error, _req, res, _next) => {
-  res.status(502).json({
-    error: { code: 'LLM_REQUEST_FAILED', message: 'LLM API request failed' },
+  app.use((_req, res) => {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
   });
-});
 
-export default app;
+  app.use((error, _req, res, _next) => {
+    if (error.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON' } });
+    }
+    if (error instanceof LlmUnavailableError) {
+      return res.status(503).json({ error: { code: 'LLM_UNAVAILABLE', message: 'The language model did not respond with valid output; nothing was saved' } });
+    }
+    if (error instanceof UpstreamError) {
+      return res.status(error.status).json({ error: { code: error.code, message: error.message, details: error.details } });
+    }
+    console.error(error);
+    return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unexpected error' } });
+  });
+
+  return app;
+}
