@@ -12,16 +12,17 @@ export class UpstreamError extends Error {
 // Calls the MeetingLoop monolith with the caller's own JWT, so the monolith
 // still decides what this user may read or create.
 export function createMonolithClient({ baseUrl, timeoutMs = 5000, http = axios }) {
-  async function call(method, path, token, data) {
+  async function call(method, path, token, data, params) {
     try {
       const response = await http.request({
         method,
         url: `${baseUrl}${path}`,
         data,
+        params,
         timeout: timeoutMs,
         headers: { authorization: token },
       });
-      return response.data?.data;
+      return response.data?.data ?? response.data;
     } catch (error) {
       const status = error.response?.status;
       if (status && status < 500) {
@@ -33,8 +34,12 @@ export function createMonolithClient({ baseUrl, timeoutMs = 5000, http = axios }
   }
 
   return {
-    getMeeting: (meetingId, token) => call('get', `/api/meetings/${meetingId}`, token),
-    createActionItem: (meetingId, item, token) =>
-      call('post', `/api/meetings/${meetingId}/action-items`, token, item),
+    getMeeting: (id, token) => call('get', `/api/meetings/${id}`, token),
+    getReadiness: (id, token) => call('get', `/api/meetings/${id}/readiness`, token),
+    getDependencies: (id, token) => call('get', `/api/meetings/${id}/dependencies`, token),
+    listActionItems: (id, token) => call('get', '/api/action-items', token, undefined, { meeting_id: id }),
+    checkSlot: ({ start, end, attendeeIds }, token) =>
+      call('get', '/api/meetings/validate', token, undefined, { start, end, attendees: attendeeIds.join(',') }),
+    createActionItem: (id, item, token) => call('post', `/api/meetings/${id}/action-items`, token, item),
   };
 }

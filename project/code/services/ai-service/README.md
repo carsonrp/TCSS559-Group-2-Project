@@ -1,32 +1,51 @@
 # AI Service
 
-Port 3040. Owner: Rohan.
+Port 3040. Owner: Rohan. API spec: `project/code/docs/ai-service.openapi.yaml`.
+
+Both chains call the monolith with the caller's JWT (`Authorization: Bearer <token>` from `POST /api/auth/login`), so the monolith still decides what each user can read or change.
 
 ## Chain 1: meeting notes to proposed action items
 
-`POST /chains/action-items` with the user's JWT in `Authorization: Bearer <token>`.
+`POST /chains/action-items`
 
 ```json
 { "meeting_id": 11, "notes": "Daniel will send the roadmap summary after the call.", "save": true }
 ```
 
-1. Reads the meeting and its participants from the monolith, using the caller's JWT.
+1. Reads the meeting and its participants from the monolith.
 2. Asks the LLM for JSON items: description, owner_id, due_date, evidence_quote.
 3. Rejects any item whose owner is not a participant, whose quote is not in the notes word for word, or whose date is not ISO 8601.
 4. Saves each remaining item through `POST /api/meetings/:id/action-items` with `origin: ai`. The monolith stores them as `proposed` until a user confirms them.
 
-With `"save": false` it returns the checked items without saving them.
+With `"save": false` it returns the checked items without saving them. Returns 201 with `{ data: { mode, meeting_id, saved, created, rejected } }`.
 
-Responses: 201 with `{ data: { mode, meeting_id, saved, created, rejected } }`; 401 without a token; 422 for a bad body; 404 for an unknown meeting; 503 `LLM_UNAVAILABLE` when the LLM fails twice (nothing is saved).
+## Chain 2: meeting preparation assistant
+
+`POST /chains/meeting-prep`
+
+```json
+{ "meeting_id": 15, "question": "Is this meeting ready to go ahead?" }
+```
+
+1. The LLM calls read-only tools for up to six rounds: `get_meeting`, `get_readiness`, `get_dependencies`, `list_action_items`, `check_slot`.
+2. It answers in JSON: a summary, blockers, suggested actions, and an optional new time.
+3. The service checks the answer. Blockers must match the meeting's real readiness prerequisites. A new time must be valid, in the future and free for every participant. Anything that fails goes to `rejected`.
+4. A valid new time comes back as `reschedule_proposal` with `requires_confirmation: true`. The service never changes the meeting. After the user confirms, the client sends `confirm_with` (`PUT /api/meetings/:id`) to the monolith, which applies its own schedule and dependency rules.
+
+Returns 200 with `{ data: { mode, meeting_id, briefing, reschedule_proposal, tool_calls, rejected } }`.
+
+## Errors
+
+401 without a token; 422 for a bad body; 404 for an unknown meeting; 502 `MONOLITH_UNAVAILABLE`; 503 `LLM_UNAVAILABLE` when the LLM fails twice or does not finish with valid JSON (nothing is saved).
 
 ## Modes
 
 | Setting | Mode |
 | --- | --- |
-| `AI_MODE=mock`, or any of `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` missing | `mock`: no LLM call; any sentence that names a participant and says "will" becomes an item |
-| All three LLM settings present | `live`: OpenAI-compatible chat completions (we use Groq, `llama-3.3-70b-versatile`), 15 s timeout (`LLM_TIMEOUT_MS`), one retry |
+| `AI_MODE=mock`, or any of `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` missing | `mock`: no LLM call. Chain 1 turns each sentence that names a participant and says "will" into an item. Chain 2 runs a fixed plan with the same tools. Validation and monolith calls are real. |
+| All three LLM settings present | `live`: OpenAI-compatible chat completions with tool calling (we use Groq, `llama-3.3-70b-versatile`), 15 s timeout (`LLM_TIMEOUT_MS`), one retry |
 
-`GET /health` reports the current mode.
+`GET /health` reports the current mode. Set the key in the root `.env`, never in Git.
 
 ## Run and test
 
@@ -35,3 +54,14 @@ npm ci
 MONOLITH_URL=http://localhost:3000 npm start
 npm test
 ```
+
+## Kubernetes
+
+`project/deploy/k8s/ai-service.yaml` has the Deployment and Service. Create the key as a Secret first:
+
+```bash
+kubectl create secret generic ai-service-llm --from-literal=LLM_API_KEY=<your key>
+kubectl apply -f project/deploy/k8s/ai-service.yaml
+```
+
+Without the Secret the pod runs in mock mode.

@@ -15,30 +15,45 @@ export function parseJson(content) {
 }
 
 // Calls an OpenAI-compatible chat completions endpoint. A failed call or an
-// unparseable reply is retried; after the last attempt the chain gets a 503.
+// unusable reply is retried; after the last attempt the chain gets a 503.
 export function createLiveClient({ url, key, model, timeoutMs = 15000, retries = 1, http = axios }) {
+  async function withRetry(fn) {
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        return await fn();
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw new LlmUnavailableError(lastError?.message ?? 'LLM request failed');
+  }
+
+  async function send(messages, tools) {
+    const body = { model, messages, temperature: 0 };
+    if (tools) {
+      body.tools = tools;
+      body.tool_choice = 'auto';
+    }
+    const response = await http.post(url, body, {
+      timeout: timeoutMs,
+      headers: { authorization: `Bearer ${key}` },
+    });
+    const message = response.data?.choices?.[0]?.message;
+    if (!message) {
+      throw new Error('LLM returned no message');
+    }
+    return message;
+  }
+
   return {
     mode: 'live',
-    async completeJson(messages) {
-      let lastError;
-      for (let attempt = 0; attempt <= retries; attempt += 1) {
-        try {
-          const response = await http.post(
-            url,
-            { model, messages, temperature: 0 },
-            { timeout: timeoutMs, headers: { authorization: `Bearer ${key}` } }
-          );
-          return parseJson(response.data?.choices?.[0]?.message?.content);
-        } catch (error) {
-          lastError = error;
-        }
-      }
-      throw new LlmUnavailableError(lastError?.message ?? 'LLM request failed');
-    },
+    completeJson: (messages) => withRetry(async () => parseJson((await send(messages)).content)),
+    chat: (messages, tools) => withRetry(() => send(messages, tools)),
   };
 }
 
-// Mock mode never calls the network; each chain supplies its own mock output.
+// Mock mode never calls the network; each chain supplies its own mock behavior.
 export function createMockClient() {
   return {
     mode: 'mock',

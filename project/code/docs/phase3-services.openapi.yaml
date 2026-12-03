@@ -1,19 +1,17 @@
 openapi: 3.0.3
 info:
-  title: MeetingLoop GraphQL and AI Services
+  title: MeetingLoop GraphQL Service
   version: 1.0.0
-  description: GraphQL meeting facade and configured LLM adapter APIs.
+  description: GraphQL meeting facade. The AI service is documented in ai-service.openapi.yaml.
 servers:
   - url: http://localhost:3030
 tags:
   - name: GraphQL
-  - name: AI
   - name: Health
 paths:
   /health:
     servers:
       - url: http://localhost:3030
-      - url: http://localhost:3040
     get:
       tags: [Health]
       summary: Check GraphQL Service health
@@ -56,39 +54,6 @@ paths:
           description: GraphQL result, including resolver errors when returned.
         '400':
           description: Query text is missing.
-  /assistant:
-    servers:
-      - url: http://localhost:3040
-    post:
-      tags: [AI]
-      summary: Generate an assistant response from the configured LLM API
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [prompt]
-              properties:
-                prompt:
-                  type: string
-                  minLength: 1
-                  maxLength: 10000
-            example:
-              prompt: Summarize the meeting's open action items.
-      responses:
-        '200':
-          description: LLM response text.
-          content:
-            application/json:
-              example:
-                response: The team has three outstanding action items.
-        '422':
-          description: Invalid prompt.
-        '502':
-          description: LLM API request or response failed.
-        '503':
-          description: LLM API settings are missing.
 components:
   securitySchemes:
     BearerAuth:
