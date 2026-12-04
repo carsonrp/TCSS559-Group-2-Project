@@ -4,8 +4,9 @@ import { ServiceError } from './errors.js';
 
 dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || '../../.env' });
 const { Pool } = pg;
+const dbHost = process.env.DB_HOST || 'postgres';
 const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
+  host: dbHost,
   port: Number(process.env.DB_PORT) || 5432,
   database: process.env.DB_NAME || 'meetingloop',
   user: process.env.DB_USER || 'postgres',
@@ -181,9 +182,12 @@ export function closePool() {
 
 export async function waitForDatabase() {
   let delay = 1000;
+  console.log(`DB_HOST = ${dbHost}`);
   while (true) {
     try {
+      console.log('Attempting PostgreSQL connection');
       await pool.query('SELECT 1');
+      console.log('Successfully connected to PostgreSQL');
       return;
     } catch (error) {
       console.error(`Calendar Service PostgreSQL is not ready; retrying in ${delay}ms:`, error.message);

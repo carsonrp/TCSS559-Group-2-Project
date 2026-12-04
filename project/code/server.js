@@ -6,9 +6,12 @@ const port = env.PORT;
 
 async function start() {
   let delay = 1000;
+  console.log(`DB_HOST = ${env.DB_HOST}`);
   while (true) {
     try {
+      console.log('Attempting PostgreSQL connection');
       await pool.query('SELECT 1');
+      console.log('Successfully connected to PostgreSQL');
       break;
     } catch (error) {
       console.error(`PostgreSQL is not ready; retrying in ${delay}ms:`, error.message);

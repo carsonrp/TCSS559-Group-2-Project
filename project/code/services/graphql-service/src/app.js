@@ -19,7 +19,7 @@ const schema = buildSchema(`
 `);
 
 async function getMeetingData(path, authorization) {
-  const monolithUrl = process.env.MONOLITH_URL || 'http://localhost:3000';
+  const monolithUrl = process.env.MONOLITH_URL || 'http://monolith:3000';
   const response = await fetch(new URL(path, monolithUrl), {
     headers: authorization ? { authorization } : {},
     signal: AbortSignal.timeout(5000),
