@@ -24,7 +24,7 @@ spec:
           ports:
             - containerPort: 3040
           env:
-            - name: PORT
+            - name: AI_PORT
               value: "3040"
             - name: MONOLITH_URL
               value: http://monolith:3000

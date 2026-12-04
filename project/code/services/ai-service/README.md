@@ -45,7 +45,9 @@ Returns 200 with `{ data: { mode, meeting_id, briefing, reschedule_proposal, too
 | `AI_MODE=mock`, or any of `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` missing | `mock`: no LLM call. Chain 1 turns each sentence that names a participant and says "will" into an item. Chain 2 runs a fixed plan with the same tools. Validation and monolith calls are real. |
 | All three LLM settings present | `live`: OpenAI-compatible chat completions with tool calling (we use Groq, `llama-3.3-70b-versatile`), 15 s timeout (`LLM_TIMEOUT_MS`), one retry |
 
-`GET /health` reports the current mode. Set the key in the root `.env`, never in Git.
+`GET /health` reports the current mode, and the startup line names any missing LLM setting.
+
+Put the LLM settings in either the repo root `.env` (read by Docker Compose) or `project/code/.env`; the service reads both. Both files are ignored by Git. The port is `AI_PORT` (default 3040), so the monolith's `PORT` does not affect it.
 
 ## Run and test
 

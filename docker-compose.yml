@@ -139,7 +139,7 @@ services:
       context: ./project/code/services/ai-service
       dockerfile: Dockerfile
     environment:
-      PORT: 3040
+      AI_PORT: 3040
       MONOLITH_URL: http://monolith:3000
       AI_MODE: ${AI_MODE:-}
       LLM_API_URL: ${LLM_API_URL:-}
