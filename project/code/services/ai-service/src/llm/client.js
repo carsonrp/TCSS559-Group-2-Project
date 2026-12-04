@@ -18,15 +18,21 @@ export function parseJson(content) {
 // unusable reply is retried; after the last attempt the chain gets a 503.
 export function createLiveClient({ url, key, model, timeoutMs = 15000, retries = 1, http = axios }) {
   async function withRetry(fn) {
-    let lastError;
+    let reason = 'LLM request failed';
     for (let attempt = 0; attempt <= retries; attempt += 1) {
       try {
         return await fn();
       } catch (error) {
-        lastError = error;
+        const status = error.response?.status;
+        reason = status
+          ? `HTTP ${status}: ${error.response.data?.error?.message ?? 'no message'}`
+          : error.message;
+        // A bad key or model will not fix itself, so only retry other failures.
+        if ([400, 401, 403, 404].includes(status)) break;
       }
     }
-    throw new LlmUnavailableError(lastError?.message ?? 'LLM request failed');
+    console.error(`LLM call failed: ${reason}`);
+    throw new LlmUnavailableError(reason);
   }
 
   async function send(messages, tools) {

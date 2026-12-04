@@ -43,7 +43,7 @@ Returns 200 with `{ data: { mode, meeting_id, briefing, reschedule_proposal, too
 | Setting | Mode |
 | --- | --- |
 | `AI_MODE=mock`, or any of `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` missing | `mock`: no LLM call. Chain 1 turns each sentence that names a participant and says "will" into an item. Chain 2 runs a fixed plan with the same tools. Validation and monolith calls are real. |
-| All three LLM settings present | `live`: OpenAI-compatible chat completions with tool calling (we use Groq, `llama-3.3-70b-versatile`), 15 s timeout (`LLM_TIMEOUT_MS`), one retry |
+| All three LLM settings present | `live`: OpenAI-compatible chat completions with tool calling (we use Groq, `openai/gpt-oss-120b`), 15 s timeout (`LLM_TIMEOUT_MS`), one retry |
 
 `GET /health` reports the current mode, and the startup line names any missing LLM setting.
 
