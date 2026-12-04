@@ -30,6 +30,27 @@ export const TOOLS = [
   ),
 ];
 
+// The model hands back its answer by calling this tool. Some models (gpt-oss)
+// otherwise try to call a tool named "json", which the provider rejects.
+const FINAL_ANSWER = tool(
+  'final_answer',
+  'Give the final briefing to the user. Call this once, after looking up what you need.',
+  {
+    summary: { type: 'string' },
+    blockers: {
+      type: 'array',
+      items: { type: 'object', properties: { title: { type: 'string' }, reason: { type: 'string' } }, required: ['title'] },
+    },
+    suggested_actions: { type: 'array', items: { type: 'string' } },
+    reschedule: {
+      type: 'object',
+      description: 'Only when proposing a new time; leave out otherwise',
+      properties: { start_time: { type: 'string' }, end_time: { type: 'string' }, reason: { type: 'string' } },
+    },
+  },
+  ['summary', 'blockers', 'suggested_actions']
+);
+
 function slotKey(start, end) {
   return `${new Date(start).toISOString()}|${new Date(end).toISOString()}`;
 }
@@ -89,9 +110,8 @@ function buildMessages(meetingId, question, now) {
     'Only state facts that the tools returned.',
     'If required prerequisites block the meeting and cannot be finished in time, you may propose a new time.',
     'Check any proposed time with check_slot first. You never change the meeting yourself; the user confirms any change.',
-    'When you are done, reply with only JSON in this shape:',
-    '{"summary":string,"blockers":[{"title":string,"reason":string}],"suggested_actions":[string],',
-    '"reschedule":null|{"start_time":ISO 8601,"end_time":ISO 8601,"reason":string}}',
+    'When you are done, call final_answer with the summary, blockers, suggested actions,',
+    'and reschedule (null, or start_time and end_time in ISO 8601 with a reason).'
   ].join('\n');
   return [
     { role: 'system', content: system },
@@ -104,7 +124,15 @@ async function runModel({ llm, tools, meetingId, question, now }) {
   let askedForJson = false;
 
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const message = await llm.chat(messages, TOOLS);
+    const message = await llm.chat(messages, [...TOOLS, FINAL_ANSWER]);
+    const final = message.tool_calls?.find((call) => call.function?.name === 'final_answer');
+    if (final) {
+      try {
+        return JSON.parse(final.function.arguments || '{}');
+      } catch {
+        throw new LlmUnavailableError('final_answer arguments are not valid JSON');
+      }
+    }
     if (message.tool_calls?.length) {
       messages.push({ role: 'assistant', content: message.content ?? null, tool_calls: message.tool_calls });
       for (const call of message.tool_calls) {
@@ -125,7 +153,7 @@ async function runModel({ llm, tools, meetingId, question, now }) {
       if (askedForJson) break;
       askedForJson = true;
       messages.push({ role: 'assistant', content: message.content ?? '' });
-      messages.push({ role: 'user', content: 'Reply with only the JSON object described in the instructions.' });
+      messages.push({ role: 'user', content: 'Call final_answer with your briefing.' });
     }
   }
   throw new LlmUnavailableError('The assistant did not finish with a valid answer');

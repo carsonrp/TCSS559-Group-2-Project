@@ -121,6 +121,18 @@ test('live: the model uses tools, then invented blockers and a busy slot are rej
   assert.ok(llm.seen[1].includes('tool'));
 });
 
+test('live: the answer can come through the final_answer tool', async () => {
+  const llm = scriptedLlm([
+    [['get_readiness', { meeting_id: 15 }]],
+    [['final_answer', { summary: 'Not ready.', blockers: [{ title: 'Q4 budget forecast' }], suggested_actions: [], reschedule: null }]],
+  ]);
+  const res = await post(createApp({ llm, monolith: fakeMonolith() }), { meeting_id: 15 });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.briefing.summary, 'Not ready.');
+  assert.deepEqual(res.body.data.briefing.blockers, [{ title: 'Q4 budget forecast', reason: 'missing' }]);
+  assert.deepEqual(res.body.data.tool_calls.map((c) => c.name), ['get_readiness']);
+});
+
 test('live: a free future slot becomes a proposal that still needs confirmation', async () => {
   const llm = scriptedLlm([
     {
