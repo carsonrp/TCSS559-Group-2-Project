@@ -1,3 +1,4 @@
+import cors from 'cors';
 import express from 'express';
 import { LlmUnavailableError } from './llm/client.js';
 import { UpstreamError } from './tools/monolith.js';
@@ -5,6 +6,7 @@ import { createRouter } from './routes.js';
 
 export function createApp({ llm, monolith }) {
   const app = express();
+  app.use(cors({ origin: true, credentials: true }));
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (_req, res) => res.status(200).json({ status: 'ok', mode: llm.mode }));
