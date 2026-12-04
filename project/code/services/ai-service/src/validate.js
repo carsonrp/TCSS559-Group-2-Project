@@ -1,6 +1,18 @@
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
-const squash = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+// Models often write typographic hyphens and quotes; treat them like plain ones.
+export function normalizeText(text) {
+  return String(text)
+    .normalize('NFKC')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+const squash = normalizeText;
 
 export function isIsoDate(value) {
   if (typeof value !== 'string' || !ISO_DATE.test(value)) {

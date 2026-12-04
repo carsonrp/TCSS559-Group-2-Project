@@ -65,6 +65,14 @@ test('validateItems keeps a valid item', () => {
   assert.equal(rejected.length, 0);
 });
 
+test('validateItems matches a quote with typographic quotes and hyphens', () => {
+  const { accepted } = validateItems(
+    [{ description: 'x', owner_id: 2, evidence_quote: 'Daniel will send the road\u2011map summary' }],
+    { notes: 'Daniel will send the road-map summary after the call.', participants }
+  );
+  assert.equal(accepted.length, 1);
+});
+
 test('validateItems rejects an owner who did not attend', () => {
   const { rejected } = validateItems(
     [{ description: 'x', owner_id: 9, evidence_quote: 'We reviewed the roadmap.' }],

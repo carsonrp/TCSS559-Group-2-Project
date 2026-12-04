@@ -1,6 +1,6 @@
 import { LlmUnavailableError, parseJson } from '../llm/client.js';
 import { UpstreamError } from '../tools/monolith.js';
-import { isIsoDate } from '../validate.js';
+import { isIsoDate, normalizeText } from '../validate.js';
 import { participantsOf } from './actionItems.js';
 
 const MAX_ROUNDS = 6;
@@ -216,12 +216,12 @@ async function checkAnswer(answer, { readiness, tools, meetingId, now }) {
   }
   const rejected = [];
   const known = new Map(
-    [...(readiness.blocking ?? []), ...(readiness.at_risk ?? [])].map((p) => [String(p.title).toLowerCase(), p])
+    [...(readiness.blocking ?? []), ...(readiness.at_risk ?? [])].map((p) => [normalizeText(p.title), p])
   );
 
   const blockers = [];
   for (const blocker of Array.isArray(answer.blockers) ? answer.blockers : []) {
-    const match = known.get(String(blocker?.title ?? '').toLowerCase());
+    const match = known.get(normalizeText(blocker?.title ?? ''));
     if (match) {
       blockers.push({ title: match.title, reason: match.reason ?? blocker.reason ?? null });
     } else {

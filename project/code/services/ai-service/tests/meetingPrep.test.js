@@ -133,6 +133,15 @@ test('live: the answer can come through the final_answer tool', async () => {
   assert.deepEqual(res.body.data.tool_calls.map((c) => c.name), ['get_readiness']);
 });
 
+test('live: a blocker written with a typographic hyphen still matches', async () => {
+  const llm = scriptedLlm([
+    { summary: 'x', blockers: [{ title: 'Complete the security sign\u2011off for the release' }] },
+  ]);
+  const res = await post(createApp({ llm, monolith: fakeMonolith() }), { meeting_id: 15 });
+  assert.equal(res.body.data.rejected.length, 0);
+  assert.equal(res.body.data.briefing.blockers[0].title, 'Complete the security sign-off for the release');
+});
+
 test('live: a free future slot becomes a proposal that still needs confirmation', async () => {
   const llm = scriptedLlm([
     {
