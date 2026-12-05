@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MeetingLoop GraphiQL</title>
+    <!--
+      GraphiQL for the MeetingLoop GraphQL Service, loaded from esm.sh (no
+      build step). The React app shows this page in its GraphiQL tab.
+
+      Requests go to the endpoint the app stored in localStorage
+      ("meetingloop.graphqlEndpoint", default /graphql) with the
+      signed-in user's JWT from "meetingloop.session". The endpoint is never
+      read from the URL, so a link can't send the token elsewhere.
+    -->
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body { display: flex; flex-direction: column; font: 13px system-ui, sans-serif; }
+      #templates-bar {
+        display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+        border-bottom: 1px solid rgba(128, 128, 128, 0.3); color: #666;
+      }
+      #templates-bar button {
+        font: inherit; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+        border: 1px solid rgba(128, 128, 128, 0.5); background: transparent; color: inherit;
+      }
+      #graphiql { flex: 1; min-height: 0; }
+      #graphiql > .loading {
+        display: flex; height: 100%; align-items: center; justify-content: center;
+        font: 14px system-ui, sans-serif; color: #666;
+      }
+    </style>
+    <link rel="stylesheet" href="https://esm.sh/graphiql@5.4.0/dist/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "react": "https://esm.sh/react@19.3.0",
+          "react/": "https://esm.sh/react@19.3.0/",
+          "react-dom": "https://esm.sh/react-dom@19.3.0",
+          "react-dom/": "https://esm.sh/react-dom@19.3.0/",
+          "graphiql": "https://esm.sh/graphiql@5.4.0?standalone&external=react,react-dom,@graphiql/react,graphql",
+          "graphiql/": "https://esm.sh/graphiql@5.4.0/",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.39.0?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.12.1?standalone&external=graphql",
+          "graphql": "https://esm.sh/graphql@17.0.2",
+          "@emotion/is-prop-valid": "data:text/javascript,"
+        }
+      }
+    </script>
+    <script type="module">
+      import React from 'react';
+      import ReactDOM from 'react-dom/client';
+      import { GraphiQL } from 'graphiql';
+      import 'graphiql/setup-workers/esm.sh';
+
+      const DEFAULT_ENDPOINT = '/graphql';
+
+      function endpoint() {
+        try {
+          return localStorage.getItem('meetingloop.graphqlEndpoint') || DEFAULT_ENDPOINT;
+        } catch {
+          return DEFAULT_ENDPOINT;
+        }
+      }
+
+      function token() {
+        try {
+          return JSON.parse(localStorage.getItem('meetingloop.session') || 'null')?.token ?? null;
+        } catch {
+          return null;
+        }
+      }
+
+      // Reads the token on every request, so signing in again in the app takes
+      // effect without reloading this page.
+      async function fetcher(params) {
+        const jwt = token();
+        const response = await fetch(endpoint(), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+          },
+          body: JSON.stringify(params),
+        });
+        const body = await response.json().catch(() => null);
+        if (body && (body.data !== undefined || body.errors)) return body;
+        // Non-GraphQL failures (a proxy error, the service down) use another
+        // shape: show them as a GraphQL error.
+        return {
+          errors: [{
+            message: body?.error?.message || `Request failed (HTTP ${response.status})`,
+            extensions: { status: response.status, code: body?.error?.code },
+          }],
+        };
+      }
+
+      // ---- Templates ------------------------------------------------------
+      // Opened as tabs the first time GraphiQL loads (GraphiQL only uses
+      // defaultTabs when it has no saved tabs). "Reset templates" clears the
+      // saved state and brings them back. Bump STORAGE_VERSION when templates
+      // change, so everyone gets the new set once.
+
+      const STORAGE_VERSION = 2;
+      const NAMESPACE = `meetingloop.graphiql.v${STORAGE_VERSION}:`;
+
+      // GraphiQL's saved tabs and settings, kept under our own prefix.
+      const ownKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(NAMESPACE));
+      const storage = {
+        getItem: (key) => localStorage.getItem(NAMESPACE + key),
+        setItem: (key, value) => localStorage.setItem(NAMESPACE + key, value),
+        removeItem: (key) => localStorage.removeItem(NAMESPACE + key),
+        clear: () => ownKeys().forEach((k) => localStorage.removeItem(k)),
+        get length() {
+          return ownKeys().length;
+        },
+      };
+
+      /** Monday 00:00 of the current week and of the next, in the browser's time zone. */
+      function currentWeek() {
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+        const end = new Date(start);
+        end.setDate(end.getDate() + 7);
+        return { start: start.toISOString(), end: end.toISOString() };
+      }
+
+      function templates() {
+        const week = currentWeek();
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        return [
+          {
+            query: `# Meeting details: everything the details view needs, in one request.
+# Open the docs panel to browse the whole schema.
+
+query MeetingDetails($id: Int!) {
+  meeting(id: $id) {
+    title
+    start_time
+    status
+    organizer { name }
+    attendees { required user { name timezone } }
+    insights { person_hours outside_working_hours_count conflict_count }
+    readiness {
+      status
+      blocking { title reason owner { name } }
+      counts { required required_done }
+    }
+    dependencies {
+      upstream { status min_gap_hours meeting { title start_time } }
+    }
+    action_items { description status due_date owner { name } }
+  }
+}
+`,
+            variables: JSON.stringify({ id: 1 }, null, 2),
+          },
+          {
+            query: `# Insights summary: totals, attendance, status breakdown, daily series,
+# departments, per-person load and meetings outside working hours, for
+# meetings overlapping [start, end). Daily dates are local to tz.
+# Admin-only (other roles get 403 in extensions.status).
+#
+# The variables start on this week (Monday to Monday, your time zone).
+# Same query as the frontend's Insights page.
+
+query InsightsSummary($start: String!, $end: String!, $tz: String) {
+  insightsSummary(start: $start, end: $end, tz: $tz) {
+    range { start end time_zone }
+    totals {
+      meetings
+      active_meetings
+      meeting_hours
+      person_hours
+      average_duration_minutes
+      average_participants
+      meetings_outside_working_hours
+    }
+    attendance { required optional optional_share }
+    by_status { status count }
+    by_day { date meetings meeting_hours person_hours }
+    by_department { department person_hours meetings }
+    people { user_id name department meetings hours outside_working_hours }
+    outside_working_hours {
+      meeting_id
+      title
+      start_time
+      name
+      local_start
+      time_zone
+      reason
+    }
+  }
+}
+`,
+            variables: JSON.stringify({ start: week.start, end: week.end, tz }, null, 2),
+          },
+        ];
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('graphiql'));
+      let mount = 0;
+
+      function render() {
+        mount += 1;
+        root.render(React.createElement(GraphiQL, { key: mount, fetcher, storage, defaultTabs: templates() }));
+      }
+
+      document.getElementById('reset-templates').addEventListener('click', () => {
+        storage.clear();
+        render();
+      });
+
+      render();
+    </script>
+  </head>
+  <body>
+    <div id="templates-bar">
+      <span>Templates open as tabs: <strong>MeetingDetails</strong> and <strong>InsightsSummary</strong>.</span>
+      <button type="button" id="reset-templates" title="Close all tabs and reopen the templates">Reset templates</button>
+    </div>
+    <div id="graphiql"><div class="loading">Loading GraphiQL…</div></div>
+  </body>
+</html>

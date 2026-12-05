@@ -19,7 +19,7 @@ import '@fullcalendar/react/themes/monarch/theme.css';
 import '@fullcalendar/react/themes/monarch/palettes/purple.css';
 import './Calendar.css';
 
-import { fetchMeetings, MeetingSummary } from '../api/meetings';
+import { API_BASE_LABEL, fetchMeetings, MeetingSummary } from '../api/meetings';
 import { statusColor, statusLabel, STATUS_COLORS } from './status';
 import MeetingDetails from './MeetingDetails';
 import CreateMeetingDialog from './CreateMeetingDialog';
@@ -51,9 +51,7 @@ export default function Calendar() {
       return meetings.map(toEvent);
     } catch (err) {
       setError(
-        `Couldn't load meetings: ${(err as Error).message}. Is the backend running at ${
-          process.env.REACT_APP_API_URL || 'http://localhost:3000'
-        }?`
+        `Couldn't load meetings: ${(err as Error).message}. Is the backend running at ${API_BASE_LABEL}?`
       );
       return [];
     }

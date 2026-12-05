@@ -1,8 +1,12 @@
-import { getInsightsSummary, getMeetingInsights } from './insightService.js';
+import { getInsightsSummary, getMeetingInsights } from './insights.service.js';
 
 export async function getInsightsSummaryController(req, res, next) {
   try {
-    const summary = await getInsightsSummary({ start: req.query.start, end: req.query.end });
+    const summary = await getInsightsSummary({
+      start: req.query.start,
+      end: req.query.end,
+      tz: req.query.tz,
+    });
     res.status(200).json({ data: summary });
   } catch (error) {
     next(error);

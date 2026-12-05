@@ -1,48 +1,43 @@
 import express from 'express';
-import { buildSchema, graphql } from 'graphql';
+import { graphql } from 'graphql';
+import { createContext, schema } from './schema.js';
+import { counter, installMetrics } from './metrics.js';
 
-const schema = buildSchema(`
-  type Meeting {
-    id: Int!
-    title: String!
-    description: String
-    start_time: String!
-    end_time: String!
-    status: String!
-    organizer_id: Int!
-  }
-  type Query {
-    health: String!
-    meetings: [Meeting!]!
-    meeting(id: Int!): Meeting
-  }
-`);
+// Every GraphQL request hits POST /graphql, so operations are counted by name.
+// Names come from clients: keep them short and cap how many are tracked.
+const graphqlOperations = counter('graphql_operations_total', 'GraphQL operations, by operation name and result.', ['operation', 'result']);
+const MAX_OPERATION_NAMES = 50;
+const seenOperations = new Set();
 
-async function getMeetingData(path, authorization) {
-  const monolithUrl = process.env.MONOLITH_URL || 'http://localhost:3000';
-  const response = await fetch(new URL(path, monolithUrl), {
-    headers: authorization ? { authorization } : {},
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) {
-    const error = new Error(`Meeting Management returned HTTP ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  const payload = await response.json();
-  return payload.data;
+function operationLabel(body) {
+  const name = body?.operationName
+    || /^\s*(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)/.exec(body?.query ?? '')?.[1]
+    || 'anonymous';
+  if (!/^[_A-Za-z][_0-9A-Za-z]{0,63}$/.test(name)) return 'invalid';
+  if (seenOperations.has(name)) return name;
+  if (seenOperations.size >= MAX_OPERATION_NAMES) return 'other';
+  seenOperations.add(name);
+  return name;
 }
 
-const root = {
-  health: () => 'ok',
-  meetings: (_args, context) => getMeetingData('/api/meetings', context.authorization),
-  meeting: async ({ id }, context) => {
-    const result = await getMeetingData(`/api/meetings/${id}`, context.authorization);
-    return result?.data ?? result ?? null;
-  },
-};
-
 const app = express();
+
+// GET /metrics for ops-service (Prometheus), plus per-request metrics.
+installMetrics(app);
+
+// The browser calls this service directly in development (React on :3001),
+// so allow cross-origin requests that carry an Authorization header.
+app.use((req, res, next) => {
+  res.set({
+    'Access-Control-Allow-Origin': req.get('origin') || '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
+  });
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  return next();
+});
+
 app.use(express.json({ limit: '1mb' }));
 app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
 app.post('/graphql', async (req, res, next) => {
@@ -53,11 +48,11 @@ app.post('/graphql', async (req, res, next) => {
     const result = await graphql({
       schema,
       source: req.body.query,
-      rootValue: root,
-      contextValue: { authorization: req.get('authorization') },
+      contextValue: createContext(req.get('authorization')),
       variableValues: req.body.variables,
       operationName: req.body.operationName,
     });
+    graphqlOperations.inc({ operation: operationLabel(req.body), result: result.errors?.length ? 'error' : 'ok' });
     return res.status(200).json(result);
   } catch (error) {
     return next(error);

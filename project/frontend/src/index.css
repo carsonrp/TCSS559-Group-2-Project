@@ -26,6 +26,9 @@
   --warn-border: rgba(242, 177, 58, 0.45);
   --warn-text: #f5c25e;
   --ok: #2f9e6e;
+  /* Chart series mark: one step below --accent so it sits in the dark-mode lightness band. */
+  --chart-series: #9278ea;
+  --chart-grid: #2c2638;
 }
 
 :root[data-color-scheme='light'] {
@@ -54,6 +57,9 @@
   --warn-border: #f0d08a;
   --warn-text: #8a5a00;
   --ok: #0e855a;
+  /* Chart series mark; validated against --surface (dataviz palette checks). */
+  --chart-series: #6d4fc2;
+  --chart-grid: #e7e2f0;
 }
 
 body {

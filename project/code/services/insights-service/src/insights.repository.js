@@ -1,4 +1,17 @@
-import { pool } from '../../common/db/index.js';
+import pg from 'pg';
+import dotenv from 'dotenv';
+
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || '../../.env' });
+const { Pool } = pg;
+const pool = new Pool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT) || 5432,
+  database: process.env.DB_NAME || 'meetingloop',
+  user: process.env.DB_USER || 'postgres',
+  password: process.env.DB_PASSWORD || '',
+  connectionTimeoutMillis: 5000,
+});
+pool.on('error', (error) => console.error('Insights Service PostgreSQL pool error:', error));
 
 // Meeting Insights owns no tables: every query here is a read-only SELECT
 // over the Meeting Management tables (meetings, meeting_attendees, users).
@@ -113,9 +126,59 @@ export async function findOverlappingMeetings(meetingId) {
   return result.rows;
 }
 
+/**
+ * A hash of every column the insights read. It changes whenever a meeting,
+ * attendee list, or participant's working hours change, which tells the SSE
+ * stream to recompute. Read-only, like every other query here.
+ */
+export async function findDataFingerprint() {
+  const result = await pool.query(`
+    SELECT md5(
+      coalesce((
+        SELECT string_agg(concat_ws(',', id, title, start_time, end_time, status, organizer_id), '|' ORDER BY id)
+        FROM meetings
+      ), '')
+      || '#' ||
+      coalesce((
+        SELECT string_agg(concat_ws(',', meeting_id, user_id, required), '|' ORDER BY meeting_id, user_id)
+        FROM meeting_attendees
+      ), '')
+      || '#' ||
+      coalesce((
+        SELECT string_agg(
+          concat_ws(',', id, name, department, team, timezone, working_hours_start, working_hours_end),
+          '|' ORDER BY id
+        )
+        FROM users
+      ), '')
+    ) AS fingerprint
+  `);
+  return result.rows[0].fingerprint;
+}
+
+export function closePool() {
+  return pool.end();
+}
+
+export async function waitForDatabase() {
+  let delay = 1000;
+  while (true) {
+    try {
+      await pool.query('SELECT 1');
+      return;
+    } catch (error) {
+      console.error(`Insights Service PostgreSQL is not ready; retrying in ${delay}ms:`, error.message);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 15000);
+    }
+  }
+}
+
 export default {
+  waitForDatabase,
   findMeetingsInRange,
   findMeetingForInsights,
   findAttendeesForMeetings,
   findOverlappingMeetings,
+  findDataFingerprint,
 };

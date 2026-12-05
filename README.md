@@ -5,9 +5,15 @@ for setup and [the Phase III architecture](project/docs/phase3-architecture.md)
 for service responsibilities, authentication, synchronization, and fallback
 behavior.
 
-Start the full local stack from this repository root:
+Start the full local stack from the `project` folder, where
+`docker-compose.yml` lives (Compose reads `.env` from that folder):
 
 ```sh
-cp .env.example .env
+cd project
+cp ../.env.example .env
 docker compose up --build
 ```
+
+Then open the app at http://localhost:8080 (set `FRONTEND_PORT` in
+`project/.env` to change the port). The frontend is served by nginx, which also proxies `/api/`
+to the Monolith.

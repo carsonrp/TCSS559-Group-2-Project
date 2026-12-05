@@ -14,12 +14,14 @@ project/
 │   └── services/
 │       ├── calendar-service/         Google Calendar sync and availability
 │       ├── notification-service/     SMTP and mock notifications
-│       ├── graphql-service/          GraphQL meeting facade
+│       ├── insights-service/         Meeting statistics (read-only)
+│       ├── graphql-service/          GraphQL API for meetings and insights
+│       ├── ops-service/              Service analytics (Prometheus + Grafana config)
 │       └── ai-service/               LLM API adapter
 ├── data/            database schema, migrations, and sample data
 ├── tests/           Postman collections
 ├── deploy/          Dockerfile, Dockerfile.dockerignore, render.yaml
-├── frontend/        React client (see frontend/README.md)
+├── frontend/        React client, Dockerfile and nginx.conf (see frontend/README.md)
 └── docs/            UML diagrams and phase3-architecture.md
 ```
 
@@ -30,9 +32,11 @@ Backend modules (`code/src/modules/`):
 | Meeting Management | `meetings/`, `users/` | Meetings CRUD, attendees, availability, conflict check, meeting insights, users list |
 | Action Item and Dependency Management | `action-items-dependencies/` | Dependencies, readiness, action items, prerequisites |
 | Authentication | `auth/` | Login, JWT creation, and bearer-token validation |
+| Insights Service | `services/insights-service/` | Meeting summary and per-meeting insights, reached through the Monolith's `/api/insights` proxy |
 | Notification Service | `services/notification-service/` | SMTP/mock delivery and notification persistence |
 | Calendar Service | `services/calendar-service/` | Local event CRUD, Google Calendar synchronization, and common-availability slots |
-| GraphQL Service | `services/graphql-service/` | Authenticated GraphQL facade for meeting reads |
+| GraphQL Service | `services/graphql-service/` | Authenticated read API over the REST services; schema in `src/schema.graphql` (meetings and their relations, users, availability, action items, insights) |
+| ops-service | `services/ops-service/` | Service analytics: Prometheus collects every service's `/metrics`; Grafana dashboard and the frontend Ops tab (`/api/ops`) |
 | AI Service | `services/ai-service/` | OpenAI-compatible LLM API adapter |
 
 The APIs are documented as OpenAPI 3.0 files in `code/docs/`: `meeting-management.openapi.yaml`, `meeting-insights.openapi.yaml`, `action-items-dependencies.openapi.yaml`, `calendar-service-openapi.yaml`, `dependency-enforcement-openapi.yaml`, and `notification-service-openapi.yaml`.
@@ -68,6 +72,7 @@ Edit `.env` and set `DB_PASSWORD` (and the other values if your PostgreSQL setup
 | `JWT_EXPIRATION` | `1d` | JWT lifetime accepted by jsonwebtoken |
 | `CALENDAR_SERVICE_URL` | `http://localhost:3010` | Calendar Service base URL |
 | `NOTIFICATION_SERVICE_URL` | `http://localhost:3020` | Notification Service base URL |
+| `INSIGHTS_SERVICE_URL` | `http://localhost:3050` | Insights Service base URL (`/api/insights` returns 503 if unset) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_CALENDAR_ID` | (empty) | Google Calendar OAuth and target calendar |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | (empty) | Notification Service SMTP transport |
 | `NOTIFICATION_MOCK_MODE` | `true` | Log and persist notifications without sending email |
@@ -115,8 +120,16 @@ npm run create-user -- admin@example.com Password123 admin
 
 Choose a strong password outside local grading environments. No default
 credentials are inserted by local SQL setup. The root Compose development stack
-seeds `admin@example.com` with password `Password123`; change it immediately
-and never use this sample credential outside local development.
+seeds `admin@example.com` (role `admin`) and `user@example.com` (role `user`),
+both with password `Password123`; change them immediately and never use these
+sample credentials outside local development.
+
+Roles: `admin` can use everything. Any other role (`user`) can use meetings,
+availability, dependencies and action items, but gets 403 from `/api/insights`
+and `/api/ops` (and from GraphQL insights queries), and the frontend hides the
+Insights, Ops and GraphiQL tabs. The seed only runs when the database volume is
+first created; on an existing volume, add the regular user with
+`npm run create-user -- user@example.com Password123 user`.
 
 ## 3. Run the backend
 
@@ -141,9 +154,13 @@ npm test
 
 ## Meeting Insights API
 
-The Insights service should use Meeting Management rather than querying PostgreSQL:
+Insights run in the standalone Insights Service (`code/services/insights-service`).
+The Monolith authenticates the caller and forwards these paths to it. For a
+non-Compose run, start that service as well (`npm ci && npm start` in its
+folder) and set `INSIGHTS_SERVICE_URL`:
 
-- `GET /api/insights/summary?start=<ISO-8601>&end=<ISO-8601>` returns statistics for meetings overlapping the inclusive date range.
+- `GET /api/insights/summary?start=<ISO-8601>&end=<ISO-8601>&tz=<IANA zone>` returns statistics for meetings overlapping the date range, including a zero-filled `by_day` series in `tz`.
+- `GET /api/insights/stream?start=&end=&tz=` returns the same summary as Server-Sent Events, and pushes it again whenever meeting data changes. The Insights page uses it to update live.
 - `GET /api/insights/meetings/:id` returns attendee counts, department participation, and attendee details for one meeting.
 
 Summary attendee, unique-person, department, and ranking metrics are based on
@@ -162,15 +179,26 @@ Reset the database between runs, since both collections create and change data. 
 
 ## 5. Docker Compose
 
-From the repository root, build and start PostgreSQL and every service:
+From this `project` folder, where `docker-compose.yml` lives, build and start
+PostgreSQL and every service. Compose reads `.env` from this folder; the
+template is `.env.example` in the repository root:
 
 ```sh
-cp .env.example .env
+cp ../.env.example .env
 docker compose up --build
 ```
 
 The stack exposes the Monolith at `:3000`, Calendar at `:3010`, Notification
-at `:3020`, GraphQL at `:3030`, and AI at `:3040`. PostgreSQL initializes the
+at `:3020`, GraphQL at `:3030`, AI at `:3040`, Insights at `:3050`,
+Prometheus at `:9090`, Grafana at `:3100`, and the
+React frontend at `:8080` (override with `FRONTEND_PORT`).
+
+The `frontend` container is a two-stage build (`frontend/Dockerfile`): Node
+builds the React app, then nginx serves the static files using
+`frontend/nginx.conf`. The app is built with `REACT_APP_API_URL=/`, so the
+browser sends API calls to the same origin and nginx proxies `/api/` to the
+Monolith. No CORS setup is needed. Rebuild the image
+(`docker compose up --build frontend`) after frontend changes. PostgreSQL initializes the
 schema, migrations, and sample data on first startup and persists it in a named
 volume. Its health check gates all database-backed services; each backend also
 retries database connections. The default local JWT and database values are
@@ -192,7 +220,8 @@ Completed:
 - JWT authentication and user account management with bcrypt password hashes.
 - Google Calendar retries, local event persistence, and failed-sync fallback.
 - Standalone SMTP/mock Notification Service with persisted delivery records.
-- GraphQL meeting facade, configurable LLM adapter, and health endpoints for every service.
+- GraphQL Service for meeting and Meeting Insights reads (used by the frontend, with a GraphiQL tab), configurable LLM adapter, and health endpoints for every service.
+- ops-service: `/metrics` on every service, Prometheus, a Grafana dashboard, and an Ops tab in the frontend.
 - PostgreSQL schema, migrations, sample data, tests, OpenAPI specifications, and root Compose deployment.
 
 ## Authentication and service calls
@@ -200,7 +229,7 @@ Completed:
 `POST /api/auth/login` accepts an email and password and returns a JWT and public
 user record. `POST /notifications` belongs to the standalone Notification
 Service; the Monolith forwards lifecycle notifications there. GraphQL forwards
-the caller's JWT to the Monolith, and the AI service sends configured prompts to
+the caller's JWT to the Monolith for meeting and insights reads. The AI service sends configured prompts to
 the LLM endpoint. Google Calendar outages leave local event data and meeting
 records durable, with `sync_status=failed`.
 

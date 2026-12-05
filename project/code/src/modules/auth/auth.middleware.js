@@ -28,4 +28,19 @@ export function authenticateJWT() {
   };
 }
 
+/**
+ * Allows only signed-in users with one of the given roles. Use after
+ * authenticateJWT(). Others get 403.
+ */
+export function requireRole(...roles) {
+  return (req, _res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return next(new AppError('You do not have permission to access this resource', 403, 'FORBIDDEN', {
+        required_roles: roles,
+      }));
+    }
+    return next();
+  };
+}
+
 export default authenticateJWT;

@@ -1,11 +1,11 @@
-import AppError from '../../common/errors/AppError.js';
+import { ServiceError as AppError } from './errors.js';
 import {
   findAttendeesForMeetings,
   findMeetingForInsights,
   findMeetingsInRange,
   findOverlappingMeetings,
-} from './insightRepository.js';
-import { computeMeetingInsights, computeSummary } from './insightCalculations.js';
+} from './insights.repository.js';
+import { computeMeetingInsights, computeSummary, safeTimeZone } from './insightCalculations.js';
 
 function normalizeOptionalTimestamp(value, fieldName) {
   if (value === undefined || value === null || value === '') return null;
@@ -18,7 +18,8 @@ function normalizeOptionalTimestamp(value, fieldName) {
   return timestamp.toISOString();
 }
 
-export async function getInsightsSummary({ start, end } = {}) {
+/** Checks the inputs once, so the SSE stream can reuse them on every recompute. */
+export function normalizeSummaryParams({ start, end, tz } = {}) {
   const startTime = normalizeOptionalTimestamp(start, 'start');
   const endTime = normalizeOptionalTimestamp(end, 'end');
 
@@ -26,10 +27,18 @@ export async function getInsightsSummary({ start, end } = {}) {
     throw new AppError('end must be after start', 422, 'VALIDATION_ERROR', { field: 'end' });
   }
 
-  const meetings = await findMeetingsInRange({ start: startTime, end: endTime });
+  return { start: startTime, end: endTime, timeZone: safeTimeZone(tz) };
+}
+
+export async function computeSummaryFor({ start, end, timeZone }) {
+  const meetings = await findMeetingsInRange({ start, end });
   const attendees = await findAttendeesForMeetings(meetings.map((m) => m.id));
 
-  return computeSummary({ meetings, attendees, start: startTime, end: endTime });
+  return computeSummary({ meetings, attendees, start, end, timeZone });
+}
+
+export async function getInsightsSummary(params = {}) {
+  return computeSummaryFor(normalizeSummaryParams(params));
 }
 
 export async function getMeetingInsights(id) {
@@ -55,4 +64,4 @@ export async function getMeetingInsights(id) {
   return computeMeetingInsights({ meeting, attendees, overlaps });
 }
 
-export default { getInsightsSummary, getMeetingInsights };
+export default { normalizeSummaryParams, computeSummaryFor, getInsightsSummary, getMeetingInsights };
