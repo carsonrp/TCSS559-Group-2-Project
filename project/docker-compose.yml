@@ -1,3 +1,5 @@
+name: tcss559-group-2-project
+
 services:
   postgres:
     image: postgres:18
