@@ -1,0 +1,18 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --file=deployment/gcp/Dockerfile.production
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/meetingloop/calendar-service:${_IMAGE_TAG}
+      - .
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/meetingloop/calendar-service:${_IMAGE_TAG}
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/meetingloop/calendar-service:${_IMAGE_TAG}
+substitutions:
+  _REGION: us-west1
+  _IMAGE_TAG: latest
+options:
+  logging: CLOUD_LOGGING_ONLY

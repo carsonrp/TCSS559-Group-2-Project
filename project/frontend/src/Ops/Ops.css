@@ -1,0 +1,56 @@
+.ops-grafana-link {
+  margin-left: auto;
+  text-decoration: none;
+}
+
+.ops-table td {
+  vertical-align: middle;
+}
+
+.ops-job {
+  font-size: 12px;
+}
+
+.ops-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.ops-badge.up {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.ops-badge.down {
+  color: var(--error-text);
+  background: var(--error-bg);
+  border-color: var(--error-border);
+}
+
+.ops-warn {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.ops-route {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.ops-sparkline polyline {
+  stroke: var(--chart-series);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.ai-usage-chart { margin: 12px 0 0; }
+.ai-usage-chart svg { width: 100%; height: auto; display: block; }
+.ai-bar-ok { fill: #3b82f6; }
+.ai-bar-failed { fill: #f59e0b; }
+.ai-key-ok { color: #3b82f6; font-weight: 600; }
+.ai-key-failed { color: #b45309; font-weight: 600; }

@@ -1,3 +1,50 @@
+# MeetingLoop Frontend
+
+## Running locally
+
+`npm start` serves the app at http://localhost:3001 (the port is set in `.env`,
+because the backend uses 3000). It calls the API at `REACT_APP_API_URL`.
+
+## Signing in
+
+The app opens on a sign-in screen. It posts to `POST /api/auth/login`, keeps the
+returned JWT in `localStorage` (`meetingloop.session`), and sends it as
+`Authorization: Bearer <token>` on every API call (`src/api/auth.ts`,
+`src/api/meetings.ts`). A 401 from the API, or an expired token, signs the user
+out and shows "Your session has expired". With Docker Compose, the local
+development accounts are:
+
+| Account | Password | Role | Sees |
+| --- | --- | --- | --- |
+| `admin@example.com` | `Password123` | `admin` | Calendar, Insights, Ops, GraphiQL |
+| `user@example.com` | `Password123` | `user` | Calendar only (no Insights panel in meeting details) |
+
+The tabs follow `user.role` from the login response (`isAdmin` in
+`src/api/auth.ts`); the Monolith enforces the same rule with 403 on
+`/api/insights` and `/api/ops`. For other setups, create accounts with
+`npm run create-user` in `project/code`.
+
+## GraphiQL
+
+The **GraphiQL** tab (shown after signing in) embeds `public/graphiql.html`, a
+standalone GraphiQL page loaded from esm.sh, so the browser needs internet access.
+It sends queries to the GraphQL Service (`/graphql` in Docker,
+`REACT_APP_GRAPHQL_URL` in development) with your current JWT.
+
+It opens with two template tabs: `MeetingDetails` (one meeting with all its
+relations) and `InsightsSummary` (the Insights page's query, with variables for
+the current week in your time zone). **Reset templates** above the editor
+closes all tabs and reopens them. Templates live in `templates()` in
+`public/graphiql.html`; bump `STORAGE_VERSION` there when you change them so
+existing browsers pick up the new set.
+
+## Running in Docker
+
+`docker compose up --build` from the `project` folder builds this folder's
+`Dockerfile`: Node builds the app, and nginx serves it at http://localhost:8080.
+`nginx.conf` proxies `/api/` to the Monolith container, so the image is built
+with `REACT_APP_API_URL=/` and makes same-origin API calls.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

@@ -166,6 +166,30 @@
   z-index: 5;
 }
 
+/* Person-hours per day */
+.daily-chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: -6px 0 10px; }
+.daily-chart-note { margin: 0; }
+.btn-small { font-size: 13px; padding: 4px 10px; white-space: nowrap; }
+.daily-chart svg { display: block; overflow: visible; }
+.axis-text { font-size: 12px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+.axis-today { fill: var(--text); font-weight: 600; }
+.value-text { font-size: 12px; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; }
+.day-col { outline: none; cursor: default; }
+.day-col.active .day-bar { filter: brightness(1.18); }
+.day-col:focus-visible rect { stroke: var(--accent-ring); stroke-width: 2px; }
+.chart-tip-card { display: flex; flex-direction: column; gap: 2px; line-height: 1.35; }
+.chart-tip-card strong { font-weight: 600; }
+
+/* Live indicator */
+.live-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); margin-left: auto; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.live-status.live .live-dot { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.live-status.reconnecting .live-dot { background: var(--warn); }
+@media (prefers-reduced-motion: no-preference) {
+  .live-status.live .live-dot { animation: live-pulse 2.4s ease-in-out infinite; }
+}
+@keyframes live-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 10%, transparent); } }
+
 /* Tables */
 .table-wrap { overflow-x: auto; }
 .insights-table { width: 100%; border-collapse: collapse; font-size: 14px; }

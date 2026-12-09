@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchInsightsSummary, InsightsSummary } from '../api/meetings';
+import { StreamStatus, subscribeInsightsSummary } from '../api/insightsStream';
 import { STATUS_COLORS, STATUS_ORDER, statusColor, statusLabel } from '../Calendar/status';
 import { formatDuration, formatHours, formatLocalLabel, formatWhen, reasonLabel, shortZone } from './format';
+import DailyChart from './DailyChart';
 import './Insights.css';
 
 type Period = 'week' | 'month';
@@ -38,19 +40,49 @@ export default function InsightsPage() {
   const [summary, setSummary] = useState<InsightsSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<StreamStatus>('connecting');
 
   const { start, end } = useMemo(() => periodRange(period, anchor), [period, anchor]);
 
+  // The summary is loaded from the GraphQL Service, then kept current by the
+  // Server-Sent Events stream, which sends a new summary whenever meetings
+  // change. Whichever arrives first is shown; a GraphQL result never replaces
+  // a newer one from the stream.
   useEffect(() => {
     let active = true;
+    let streamed = false;
     setLoading(true);
     setError(null);
+
     fetchInsightsSummary(start, end)
-      .then((data) => active && setSummary(data))
-      .catch((err) => active && setError((err as Error).message))
-      .finally(() => active && setLoading(false));
+      .then((data) => {
+        if (!active || streamed) return;
+        setSummary(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!active || streamed) return;
+        setError((err as Error).message);
+        setLoading(false);
+      });
+
+    const unsubscribe = subscribeInsightsSummary(start, end, {
+      onSummary: (data) => {
+        streamed = true;
+        setSummary(data);
+        setError(null);
+        setLoading(false);
+      },
+      onStatus: setStatus,
+      onError: (message) => {
+        setError(message);
+        setLoading(false);
+      },
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [start, end]);
 
@@ -90,6 +122,10 @@ export default function InsightsPage() {
         </div>
         <h2 className="insights-range">{rangeLabel(period, start, end)}</h2>
         {loading && summary && <span className="muted">Updating…</span>}
+        <span className={`live-status ${status}`} role="status" title="Updates arrive automatically when meetings change">
+          <span className="live-dot" aria-hidden="true" />
+          {status === 'live' ? 'Live' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'}
+        </span>
       </div>
 
       {error && <div className="calendar-error">Couldn't load insights: {error}</div>}
@@ -126,6 +162,11 @@ function SummaryView({ summary }: { summary: InsightsSummary }) {
           warn={totals.meetings_outside_working_hours > 0}
         />
       </div>
+
+      <section className="insights-card">
+        <h3>Person-hours per day</h3>
+        <DailyChart days={summary.by_day} timeZone={summary.range.time_zone} />
+      </section>
 
       <div className="insights-grid">
         <section className="insights-card">

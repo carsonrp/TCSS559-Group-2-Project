@@ -1,0 +1,66 @@
+openapi: 3.0.3
+info:
+  title: MeetingLoop GraphQL Service
+  version: 1.0.0
+  description: GraphQL API (meetings and Meeting Insights). The AI service is documented in ai-service.openapi.yaml.
+servers:
+  - url: http://localhost:3030
+tags:
+  - name: GraphQL
+  - name: Health
+paths:
+  /health:
+    servers:
+      - url: http://localhost:3030
+    get:
+      tags: [Health]
+      summary: Check GraphQL Service health
+      responses:
+        '200':
+          description: Service is healthy.
+          content:
+            application/json:
+              example:
+                status: ok
+  /graphql:
+    servers:
+      - url: http://localhost:3030
+    post:
+      tags: [GraphQL]
+      summary: Execute a GraphQL operation
+      description: >
+        Schema: services/graphql-service/src/schema.graphql (browse it in the
+        frontend's GraphiQL tab). Every field is read from the Monolith's REST
+        API with the caller's Authorization Bearer JWT, cached per request.
+        Resolver errors carry the upstream HTTP status in extensions.status
+        (403 for non-admins on insights; 501 NOT_IMPLEMENTED for fields whose
+        REST endpoint does not exist yet).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                variables:
+                  type: object
+                operationName:
+                  type: string
+            example:
+              query: "query { meeting(id: 1) { title attendees { user { name } } readiness { status } action_items { description status } } }"
+      responses:
+        '200':
+          description: GraphQL result, including resolver errors when returned.
+        '400':
+          description: Query text is missing.
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

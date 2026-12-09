@@ -5,6 +5,8 @@ info:
   description: Meeting statistics exposed through Meeting Management REST APIs.
 servers:
   - url: http://localhost:3000
+security:
+  - BearerAuth: []
 tags:
   - name: Meeting insights
 paths:
@@ -113,6 +115,11 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     DateRange:
       type: object

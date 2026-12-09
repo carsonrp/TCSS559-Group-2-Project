@@ -1,5 +1,5 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import {
   checkWorkingHours,
@@ -8,7 +8,7 @@ import {
   localTime,
   safeTimeZone,
   timeToMinutes,
-} from '../src/modules/insights/insightCalculations.js';
+} from '../services/insights-service/src/insightCalculations.js';
 
 const alice = {
   timezone: 'America/Los_Angeles',
@@ -131,7 +131,37 @@ test('computeSummary totals hours and leaves cancelled meetings out of the load 
     summary.by_department.map((d) => d.department),
     ['Engineering', 'Product']
   );
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+});
+
+test('computeSummary buckets meetings by local day and zero-fills the range', () => {
+  const summary = computeSummary({
+    meetings: [
+      meeting(), // Mon 09:00 in Los Angeles, 1 h, 2 people
+      // Tue 23:30 in Los Angeles but already Wednesday in UTC.
+      meeting({ id: 2, start_time: '2026-11-04T07:30:00Z', end_time: '2026-11-04T08:00:00Z' }),
+      meeting({ id: 3, status: 'cancelled' }),
+    ],
+    attendees: [attendee(), attendee({ meeting_id: 2 }), attendee({ meeting_id: 3 })],
+    start: '2026-11-01T07:00:00.000Z', // Sun 00:00 in Los Angeles
+    end: '2026-11-08T08:00:00.000Z', // next Sun 00:00 (after the DST change)
+    timeZone: 'America/Los_Angeles',
+  });
+
+  assert.equal(summary.range.time_zone, 'America/Los_Angeles');
+  assert.deepEqual(
+    summary.by_day.map((d) => d.date),
+    ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07']
+  );
+  assert.deepEqual(summary.by_day[1], { date: '2026-11-02', meetings: 1, meeting_hours: 1, person_hours: 2 });
+  assert.deepEqual(summary.by_day[2], { date: '2026-11-03', meetings: 1, meeting_hours: 0.5, person_hours: 1 });
+  assert.equal(summary.by_day[3].meetings, 0); // cancelled meeting is not counted
+});
+
+test('computeSummary falls back to UTC for an unknown time zone', () => {
+  const summary = computeSummary({ meetings: [], attendees: [], timeZone: 'Not/AZone' });
+  assert.equal(summary.range.time_zone, 'UTC');
+  assert.deepEqual(summary.by_day, []);
+});
 
 const insightsRepository = {
   findDepartmentCounts: jest.fn(),

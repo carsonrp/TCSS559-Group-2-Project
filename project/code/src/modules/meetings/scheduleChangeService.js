@@ -75,6 +75,11 @@ export async function applyScheduleChanges(changes, queryable) {
       }, queryable);
     }
   }
+  console.info(JSON.stringify({
+    level: 'info',
+    event: 'dependency.enforcement.executed',
+    changes: changes.length,
+  }));
   return changes;
 }
 

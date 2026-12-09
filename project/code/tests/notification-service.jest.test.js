@@ -1,99 +1,55 @@
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
+import { env } from '../src/common/config/env.js';
+import {
+  sendMeetingCreatedEmail,
+  sendMeetingUpdatedEmail,
+} from '../src/modules/notifications/notification.service.js';
 
-const emailProvider = {
-  isEmailProviderConfigured: jest.fn(),
-  sendEmail: jest.fn(),
-};
-jest.unstable_mockModule('../src/modules/notifications/emailProvider.js', () => emailProvider);
-const notifications = await import('../src/modules/notifications/notification.service.js');
+const originalUrl = env.NOTIFICATION_SERVICE_URL;
+const originalFetch = globalThis.fetch;
 
-beforeEach(() => {
-  jest.resetAllMocks();
-  emailProvider.isEmailProviderConfigured.mockReturnValue(true);
-  emailProvider.sendEmail.mockResolvedValue({ messageId: 'test-message' });
+afterEach(() => {
+  env.NOTIFICATION_SERVICE_URL = originalUrl;
+  globalThis.fetch = originalFetch;
 });
 
-describe('notification service', () => {
-  test('sends meeting creation email with organizer, attendee list, and time', async () => {
-    const meeting = {
-      title: 'Planning <Q4>',
-      start_time: '2026-11-18T10:00:00Z',
-      end_time: '2026-11-18T11:00:00Z',
-      organizer: { name: 'Alex', email: 'alex@example.com' },
-      attendees: [{ name: 'Sam', email: 'sam@example.com' }],
-    };
-
-    await notifications.sendMeetingCreatedEmail(meeting);
-
-    expect(emailProvider.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
-      to: ['alex@example.com', 'sam@example.com'],
-      subject: 'Meeting scheduled: Planning <Q4>',
-      text: expect.stringContaining('Organizer: Alex'),
-      html: expect.stringContaining('Planning &lt;Q4&gt;'),
-    }));
-  });
-
-  test('includes old/new schedule and reason in reschedule email', async () => {
-    await notifications.sendRescheduledEmail(
-      {
-        title: 'Review',
-        start_time: '2026-11-18T12:00:00Z',
-        organizer: { email: 'organizer@example.com' },
-        attendees: [],
-      },
-      '2026-11-18T10:00:00Z',
-      '2026-11-18T12:00:00Z',
-      'Parent meeting moved'
-    );
-
-    expect(emailProvider.sendEmail.mock.calls[0][0].text).toContain(
-      'Previous time: 2026-11-18T10:00:00.000Z'
-    );
-    expect(emailProvider.sendEmail.mock.calls[0][0].text).toContain('Reason: Parent meeting moved');
-  });
-
-  test('does not label a title-only edit as a time change', async () => {
-    const meeting = {
-      title: 'Planning revised',
-      start_time: new Date('2026-11-18T10:00:00Z'),
-      end_time: new Date('2026-11-18T11:00:00Z'),
-      organizer: { email: 'organizer@example.com' },
-    };
-    await notifications.sendMeetingUpdatedEmail(meeting, {
-      start_time: new Date('2026-11-18T10:00:00Z'),
-      end_time: new Date('2026-11-18T11:00:00Z'),
+describe('Meeting Management Notification Service client', () => {
+  test('sends one notification request per meeting recipient', async () => {
+    env.NOTIFICATION_SERVICE_URL = 'http://notification.test';
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: true, sent: false, mock: true }),
     });
 
-    expect(emailProvider.sendEmail.mock.calls[0][0].text).toContain(
-      'Reason: The meeting details were updated.'
-    );
-  });
-
-  test('includes the prior schedule and dependency reason in blocked notices', async () => {
-    await notifications.sendDependencyBlockedEmail({
-      title: 'Release Review',
-      start_time: '2026-11-18T15:00:00Z',
+    await sendMeetingCreatedEmail({
+      id: 8,
+      title: 'Planning',
       organizer: { email: 'organizer@example.com' },
-    }, 'Sprint Planning was cancelled', '2026-11-18T14:00:00Z');
+      attendees: [{ email: 'attendee@example.com' }, { email: 'organizer@example.com' }],
+    });
 
-    expect(emailProvider.sendEmail.mock.calls[0][0].text).toContain(
-      'Previous time: 2026-11-18T14:00:00.000Z'
-    );
-    expect(emailProvider.sendEmail.mock.calls[0][0].text).toContain(
-      'Reason: Sprint Planning was cancelled'
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      new URL('/notifications', 'http://notification.test'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'meeting.created',
+          email: 'organizer@example.com',
+          meetingTitle: 'Planning',
+        }),
+      })
     );
   });
 
-  test('explicitly reports skipped email when SMTP is not configured', async () => {
+  test('reports unconfigured notification service without attempting SMTP locally', async () => {
+    env.NOTIFICATION_SERVICE_URL = '';
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    emailProvider.isEmailProviderConfigured.mockReturnValue(false);
-
-    await expect(notifications.sendMeetingDeletedEmail({ title: 'Review' })).resolves.toEqual({
-      sent: false,
-      skipped: true,
-      reason: 'SMTP is not configured',
-    });
-    expect(warning).toHaveBeenCalled();
+    await expect(sendMeetingUpdatedEmail({
+      title: 'Planning',
+      organizer: { email: 'organizer@example.com' },
+    })).resolves.toMatchObject({ sent: false, skipped: true });
+    expect(globalThis.fetch).toBe(originalFetch);
     warning.mockRestore();
   });
 });

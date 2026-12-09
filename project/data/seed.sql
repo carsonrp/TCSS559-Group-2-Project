@@ -71,3 +71,8 @@ VALUES
   (15, 2, true),
   (15, 6, true),
   (15, 8, false);
+
+INSERT INTO calendar_events (meeting_id, start_time, end_time, status, title, description)
+SELECT id, start_time, end_time, status, title, description
+FROM meetings
+ON CONFLICT (meeting_id) DO NOTHING;
