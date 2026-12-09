@@ -13,5 +13,6 @@ data:
   CALENDAR_SERVICE_URL: http://calendar-service:3010
   NOTIFICATION_SERVICE_URL: http://notification-service:3020
   MONOLITH_URL: http://monolith:3000
+  INSIGHTS_SERVICE_URL: http://insights-service:3050
   NOTIFICATION_MOCK_MODE: "true"
   GOOGLE_CALENDAR_ID: primary

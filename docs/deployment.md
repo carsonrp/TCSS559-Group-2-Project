@@ -9,7 +9,7 @@ without disabling local meeting/calendar workflows.
 
 ## Docker Compose
 
-From the repository root:
+From the `project/` folder (copy `.env.example` to `.env` first):
 
 ```powershell
 docker compose up --build
@@ -28,6 +28,63 @@ and `SMTP_PASSWORD`; or AI provider configuration. Notification mock mode is
 enabled by default.
 
 ## Kubernetes local deployment
+
+### Docker Desktop in kubeadm mode (recommended)
+
+In Docker Desktop, open Settings → Kubernetes, enable Kubernetes and choose the
+**kubeadm** cluster type. In this mode the cluster uses the images that
+`docker compose build` creates, so no image loading is needed and
+`imagePullPolicy: Never` finds them.
+
+```bash
+cd project
+docker compose build
+cd ..
+kubectl config use-context docker-desktop
+kubectl apply -f deployment/kubernetes/namespace.yaml
+kubectl create secret generic ai-service-llm -n meetingloop --from-literal=LLM_API_KEY=<your Groq key>
+kubectl apply -f deployment/kubernetes/
+kubectl get pods -n meetingloop
+```
+
+The Secret is optional: without it the AI service runs in mock mode. All eight
+pods (PostgreSQL, monolith, Calendar, Notification, Insights, GraphQL, AI and
+frontend) should reach `Running`. The frontend Service is the only one exposed
+outside the cluster: open http://localhost:8080 and sign in as
+`admin@example.com` / `Password123`.
+
+PostgreSQL loads the schema, migrations and seed data from the `postgres-init`
+ConfigMap (`postgres-init-configmap.yaml`) on its first start, the same files
+Docker Compose uses. They run only on an empty volume. To reload them, delete
+the database and let it start again:
+
+```bash
+kubectl delete deployment postgres -n meetingloop
+kubectl delete pvc postgres-data -n meetingloop
+kubectl apply -f deployment/kubernetes/postgres-deployment.yaml
+kubectl rollout restart deployment -n meetingloop
+```
+
+If you change files in `project/data`, regenerate the ConfigMap:
+
+```bash
+kubectl create configmap postgres-init -n meetingloop --dry-run=client -o yaml \
+  --from-file=001_schema.sql=project/data/schema.sql \
+  --from-file=002_user_availability.sql=project/data/migrations/001_user_availability.sql \
+  --from-file=003_action_items_dependencies.sql=project/data/migrations/002_action_items_dependencies.sql \
+  --from-file=004_calendar_events.sql=project/data/migrations/003_calendar_events.sql \
+  --from-file=005_meeting_schedule_changes.sql=project/data/migrations/004_meeting_schedule_changes.sql \
+  --from-file=006_phase3_infrastructure.sql=project/data/migrations/005_phase3_infrastructure.sql \
+  --from-file=007_seed.sql=project/data/seed.sql \
+  --from-file=008_seed_dependencies.sql=project/data/seed_action_items_dependencies.sql \
+  --from-file=009_seed_auth.sql=project/data/seed_auth.sql \
+  > deployment/kubernetes/postgres-init-configmap.yaml
+```
+
+The Ops page needs Prometheus, which runs only in Docker Compose; in the
+cluster it shows that ops-service is unavailable.
+
+### Docker Desktop in kind mode
 
 Docker Desktop runs the Kubernetes node with its own containerd image store.
 Images visible to `docker images` are not automatically visible inside that
