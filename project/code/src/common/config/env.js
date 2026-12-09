@@ -19,6 +19,8 @@ export const env = {
   JWT_SECRET: process.env.JWT_SECRET || '',
   JWT_EXPIRATION: process.env.JWT_EXPIRATION || '1d',
   NOTIFICATION_SERVICE_URL: process.env.NOTIFICATION_SERVICE_URL || '',
+  INSIGHTS_SERVICE_URL: process.env.INSIGHTS_SERVICE_URL || '',
+  OPS_PROMETHEUS_URL: process.env.OPS_PROMETHEUS_URL || '',
 };
 
 export default env;

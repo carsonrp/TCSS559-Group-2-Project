@@ -1,0 +1,520 @@
+# =============================================================================
+# MeetingLoop GraphQL schema
+# =============================================================================
+#
+# This is the GraphQL Service's schema: src/schema.js loads it and attaches the
+# resolvers. Every field is resolved except those marked "NEEDS:", which return
+# a NOT_IMPLEMENTED error (extensions.status 501) until their REST endpoint
+# exists.
+#
+# Role of the GraphQL Service: a read API over the existing REST services. It
+# owns no data and no business rules. Every resolver calls REST with the
+# caller's JWT (Monolith at MONOLITH_URL), so authentication and authorization
+# stay in the Monolith.
+#
+# Conventions
+# - Field names stay snake_case, the same as the REST JSON, so resolvers can
+#   return REST payloads unchanged (the existing schema already does this).
+# - Each description names the REST source ("Source: GET ...").
+# - "NEEDS:" marks a field with no REST endpoint behind it yet.
+# - @adminOnly marks fields the Monolith limits to role "admin" (403 for other
+#   roles, returned in extensions.status). It documents the rule; the Monolith
+#   enforces it.
+# - REST calls are cached per request: the user list is fetched at most once,
+#   and each meeting at most once, however often a query refers to them.
+# - Relations are nullable, so one failing REST call nulls that field (with an
+#   error) instead of the whole meeting.
+#
+# Not modeled on purpose
+# - Writes: meeting changes run transactional dependency rules in the Monolith.
+#   Mutations, if added, should be thin wrappers over REST (sketch at the end).
+# - Live updates: the Insights page uses the SSE stream (/api/insights/stream);
+#   GraphQL subscriptions would duplicate it.
+# - Notifications: notification_records has no meeting_id and no read endpoint.
+# =============================================================================
+
+"Marks fields only role 'admin' may read. Enforced by the Monolith (HTTP 403)."
+directive @adminOnly on FIELD_DEFINITION
+
+"ISO 8601 date-time string in UTC, e.g. 2026-12-04T17:00:00.000Z."
+scalar DateTime
+
+# -----------------------------------------------------------------------------
+# Queries
+# -----------------------------------------------------------------------------
+
+type Query {
+  "Liveness check."
+  health: String!
+
+  """
+  The signed-in account.
+  NEEDS: GET /api/auth/me (or the JWT claims passed through by the Monolith).
+  """
+  me: Viewer
+
+  """
+  Meetings. With start and/or end and no page or limit: every meeting in the
+  range (pagination is null). Otherwise one page (limit 1 to 100, default 20).
+  Source: GET /api/meetings?start=&end=&page=&limit=
+  (Replaces the old meetings: [Meeting!]!, which returned only the first 20.)
+  """
+  meetings(start: DateTime, end: DateTime, page: Int, limit: Int): MeetingPage!
+
+  "One meeting, or null if it does not exist. Source: GET /api/meetings/{id}"
+  meeting(id: Int!): Meeting
+
+  "Everyone who can attend meetings. Source: GET /api/users"
+  users: [User!]!
+
+  "One user. Source: GET /api/users (filtered; NEEDS: GET /api/users/{id} for efficiency)."
+  user(id: Int!): User
+
+  "Action items, filtered. Source: GET /api/action-items?meeting_id=&owner_id=&status="
+  actionItems(meeting_id: Int, owner_id: Int, status: ActionItemStatus): [ActionItem!]!
+
+  "Time slots when every listed user is available. Source: GET /api/meetings/availability/common?attendees="
+  commonAvailability(user_ids: [Int!]!): [TimeSlot!]!
+
+  "Whether a proposed time clashes with the attendees' meetings. Source: GET /api/meetings/validate?start=&end=&attendees="
+  conflictCheck(start: DateTime!, end: DateTime!, attendee_ids: [Int!]!): ConflictCheck!
+
+  "One meeting's insights. Source: GET /api/insights/meetings/{id}"
+  meetingInsights(id: Int!): MeetingInsights @adminOnly
+
+  "Summary over a range, with daily totals in time zone tz. Source: GET /api/insights/summary?start=&end=&tz="
+  insightsSummary(start: String!, end: String!, tz: String): InsightsSummary @adminOnly
+}
+
+# -----------------------------------------------------------------------------
+# Accounts and people
+# -----------------------------------------------------------------------------
+
+"The signed-in login account (users_auth), separate from meeting participants."
+type Viewer {
+  id: Int!
+  email: String!
+  "admin or user. Admins can read @adminOnly fields."
+  role: String!
+}
+
+"A person who can organize or attend meetings."
+type User {
+  id: Int!
+  name: String!
+  email: String!
+  "Job role, e.g. Engineer (not the login role)."
+  role: String!
+  department: String
+  team: String
+  "IANA time zone, e.g. America/Los_Angeles."
+  timezone: String!
+
+  "Declared availability windows. Source: GET /api/users/{id}/availability"
+  availability: [AvailabilityWindow!]
+
+  "Action items owned by this user. Source: GET /api/action-items?owner_id={id}"
+  action_items(status: ActionItemStatus): [ActionItem!]
+}
+
+type AvailabilityWindow {
+  id: Int!
+  user_id: Int!
+  available_start: DateTime!
+  available_end: DateTime!
+}
+
+type TimeSlot {
+  start: DateTime!
+  end: DateTime!
+}
+
+type ConflictCheck {
+  conflict: Boolean!
+  "REST field conflictingMeetings ({ meetingId, title }), mapped by the resolver."
+  conflicting_meetings: [ConflictingMeeting!]!
+}
+
+type ConflictingMeeting {
+  meeting_id: Int!
+  title: String!
+}
+
+# -----------------------------------------------------------------------------
+# Meetings
+# -----------------------------------------------------------------------------
+
+type MeetingPage {
+  items: [Meeting!]!
+  "Null when the list was requested by date range only."
+  pagination: Pagination
+}
+
+type Pagination {
+  page: Int!
+  limit: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+"""
+A meeting. The scalar fields come from GET /api/meetings/{id} (or the list);
+each relation below is its own REST call, made only when the query asks for it.
+That is the main reason for this API: the meeting details panel can get
+everything in one request.
+"""
+type Meeting {
+  id: Int!
+  title: String!
+  description: String
+  start_time: DateTime!
+  end_time: DateTime!
+  "scheduled, in_progress, completed, cancelled, or blocked (set by dependency rules). Not an enum: the database has no constraint."
+  status: String!
+  organizer_id: Int!
+  google_event_id: String
+  created_at: DateTime
+
+  "From the list endpoint (GET /api/meetings); counted from attendees otherwise."
+  attendee_count: Int
+
+  "Source: GET /api/meetings/{id} (organizer)."
+  organizer: User!
+
+  "Source: GET /api/meetings/{id} (attendees)."
+  attendees: [Attendee!]!
+
+  "Duration, working hours, double-bookings. Source: GET /api/insights/meetings/{id}"
+  insights: MeetingInsights @adminOnly
+
+  "Meetings this one depends on, and meetings that depend on it. Source: GET /api/meetings/{id}/dependencies"
+  dependencies: MeetingDependencies
+
+  "Whether dependency rules block this meeting. Source: GET /api/meetings/{id}/dependency-status"
+  dependency_check: DependencyCheck
+
+  "Prerequisite and action-item readiness. Source: GET /api/meetings/{id}/readiness"
+  readiness: Readiness
+
+  "Action items raised in this meeting. Source: GET /api/action-items?meeting_id={id}"
+  action_items(status: ActionItemStatus): [ActionItem!]
+
+  """
+  Calendar copy and Google sync state.
+  NEEDS: GET /calendar/events/by-meeting/{meetingId} on the Calendar Service
+  (only PUT and DELETE exist on that path), exposed through the Monolith.
+  """
+  calendar_event: CalendarEvent
+
+  """
+  Reschedules and status changes, newest first.
+  NEEDS: GET /api/meetings/{id}/schedule-changes (data is in
+  meeting_schedule_changes; no endpoint yet).
+  """
+  schedule_changes: [ScheduleChange!]
+}
+
+type Attendee {
+  user_id: Int!
+  required: Boolean!
+  "Resolved from the attendee fields in GET /api/meetings/{id}; no extra call."
+  user: User!
+}
+
+# -----------------------------------------------------------------------------
+# Dependencies and readiness
+# -----------------------------------------------------------------------------
+
+type MeetingDependencies {
+  "Meetings that must happen first."
+  upstream: [DependencyEdge!]!
+  "Meetings waiting on this one."
+  downstream: [DependencyEdge!]!
+}
+
+type DependencyEdge {
+  dependency_id: Int!
+  min_gap_hours: Int!
+  status: DependencyState!
+  "The other meeting. REST gives a summary (id, title, times, status); other fields cost one cached GET /api/meetings/{id}."
+  meeting: Meeting!
+}
+
+enum DependencyState {
+  satisfied
+  pending
+  violated
+}
+
+"REST field names are camelCase (meetingId, parentMeetings...); the resolver maps them."
+type DependencyCheck {
+  meeting_id: Int!
+  blocked: Boolean!
+  parent_meetings: [Meeting!]!
+  child_meetings: [Meeting!]!
+  violations: [DependencyViolation!]!
+}
+
+type DependencyViolation {
+  parent_meeting_id: Int!
+  parent_status: String!
+  earliest_allowed_start: DateTime
+  actual_start: DateTime
+}
+
+type Readiness {
+  meeting_id: Int!
+  status: ReadinessStatus!
+  checked_at: DateTime!
+  blocking: [ReadinessEntry!]!
+  at_risk: [ReadinessEntry!]!
+  warnings: [ReadinessEntry!]!
+  complete: [ReadinessEntry!]!
+  dropped: [ReadinessEntry!]!
+  counts: ReadinessCounts!
+}
+
+enum ReadinessStatus {
+  ready
+  at_risk
+  not_ready
+}
+
+type ReadinessEntry {
+  prerequisite_id: Int!
+  kind: PrerequisiteKind!
+  action_item_id: Int
+  title: String!
+  owner_id: Int
+  "Looked up in the (cached) GET /api/users list."
+  owner: User
+  required: Boolean!
+  due_date: DateTime
+  reason: ReadinessReason
+}
+
+enum PrerequisiteKind {
+  action_item
+  document
+}
+
+enum ReadinessReason {
+  overdue
+  missing
+  open
+  optional_open
+  order_broken
+  upstream_cancelled
+}
+
+type ReadinessCounts {
+  required: Int!
+  required_done: Int!
+  optional_open: Int!
+}
+
+# -----------------------------------------------------------------------------
+# Action items
+# -----------------------------------------------------------------------------
+
+type ActionItem {
+  id: Int!
+  source_meeting_id: Int!
+  "Fetched (cached) from GET /api/meetings/{id} when fields beyond id are asked for."
+  source_meeting: Meeting
+  owner_id: Int
+  "Looked up in the (cached) GET /api/users list."
+  owner: User
+  description: String!
+  due_date: DateTime
+  status: ActionItemStatus!
+  origin: ActionItemOrigin!
+  "For AI-suggested items: the transcript line it came from."
+  evidence_quote: String
+  created_at: DateTime!
+  updated_at: DateTime!
+}
+
+enum ActionItemStatus {
+  proposed
+  open
+  done
+  dropped
+  rejected
+}
+
+enum ActionItemOrigin {
+  manual
+  ai
+}
+
+# -----------------------------------------------------------------------------
+# Calendar and history
+# -----------------------------------------------------------------------------
+
+type CalendarEvent {
+  id: Int!
+  meeting_id: Int!
+  google_event_id: String
+  sync_status: SyncStatus!
+  created_at: DateTime!
+  updated_at: DateTime!
+}
+
+enum SyncStatus {
+  pending
+  synced
+  failed
+}
+
+type ScheduleChange {
+  id: Int!
+  old_start_time: DateTime!
+  old_end_time: DateTime!
+  new_start_time: DateTime!
+  new_end_time: DateTime!
+  old_status: String!
+  new_status: String!
+  reason: String!
+  created_at: DateTime!
+}
+
+# -----------------------------------------------------------------------------
+# Meeting Insights (served by the Insights Service behind the
+# Monolith; admin-only)
+# -----------------------------------------------------------------------------
+
+type MeetingInsights {
+  meeting_id: Int!
+  title: String!
+  status: String!
+  start_time: String!
+  end_time: String!
+  duration_minutes: Float!
+  participant_count: Int!
+  required_count: Int!
+  optional_count: Int!
+  person_hours: Float!
+  departments: [String!]!
+  time_zones: [TimeZoneCount!]!
+  outside_working_hours_count: Int!
+  conflict_count: Int!
+  participants: [InsightParticipant!]!
+  conflicts: [InsightConflict!]!
+}
+
+type InsightParticipant {
+  user_id: Int!
+  name: String!
+  "organizer, required or optional."
+  role: String!
+  department: String
+  team: String
+  within_working_hours: Boolean!
+  "weekend, starts_early, ends_late, or null."
+  reason: String
+  time_zone: String!
+  local_start: String!
+  local_end: String!
+}
+
+type InsightConflict {
+  user_id: Int!
+  name: String
+  meeting_id: Int!
+  title: String!
+  start_time: String!
+  end_time: String!
+}
+
+type TimeZoneCount {
+  time_zone: String!
+  count: Int!
+}
+
+type InsightsSummary {
+  range: InsightsRange!
+  totals: InsightsTotals!
+  attendance: InsightsAttendance!
+  by_status: [StatusCount!]!
+  by_day: [InsightsDay!]!
+  by_department: [DepartmentHours!]!
+  people: [PersonLoad!]!
+  outside_working_hours: [OutsideHoursEntry!]!
+}
+
+type InsightsRange {
+  start: String
+  end: String
+  time_zone: String!
+}
+
+type InsightsTotals {
+  meetings: Int!
+  active_meetings: Int!
+  meeting_hours: Float!
+  person_hours: Float!
+  average_duration_minutes: Float!
+  average_participants: Float!
+  meetings_outside_working_hours: Int!
+}
+
+type InsightsAttendance {
+  required: Int!
+  optional: Int!
+  optional_share: Float!
+}
+
+type StatusCount {
+  status: String!
+  count: Int!
+}
+
+type InsightsDay {
+  "Local date (YYYY-MM-DD) in range.time_zone."
+  date: String!
+  meetings: Int!
+  meeting_hours: Float!
+  person_hours: Float!
+}
+
+type DepartmentHours {
+  department: String!
+  person_hours: Float!
+  meetings: Int!
+}
+
+type PersonLoad {
+  user_id: Int!
+  name: String!
+  department: String!
+  meetings: Int!
+  hours: Float!
+  outside_working_hours: Int!
+}
+
+type OutsideHoursEntry {
+  meeting_id: Int!
+  title: String!
+  start_time: String!
+  user_id: Int!
+  name: String!
+  local_start: String!
+  time_zone: String!
+  reason: String
+}
+
+# -----------------------------------------------------------------------------
+# Mutations: not part of this schema (sketch for discussion)
+# -----------------------------------------------------------------------------
+# If writes move to GraphQL, each should be a thin wrapper that calls the
+# existing REST endpoint and returns the updated object, so dependency
+# enforcement and validation stay in the Monolith:
+#
+# type Mutation {
+#   createMeeting(input: CreateMeetingInput!): Meeting!                  # POST /api/meetings
+#   updateMeeting(id: Int!, input: UpdateMeetingInput!): Meeting!        # PUT /api/meetings/{id}
+#   addAttendee(meeting_id: Int!, user_id: Int!, required: Boolean = true): Meeting!   # POST /api/meetings/{id}/attendees
+#   createActionItem(meeting_id: Int!, input: CreateActionItemInput!): ActionItem!     # POST /api/meetings/{id}/action-items
+#   updateActionItem(id: Int!, input: UpdateActionItemInput!): ActionItem!             # PATCH /api/action-items/{id}
+# }

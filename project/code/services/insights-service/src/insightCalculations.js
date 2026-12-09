@@ -183,8 +183,47 @@ export function computeMeetingInsights({ meeting, attendees, overlaps = [] }) {
   };
 }
 
+const MAX_SERIES_DAYS = 400;
+
+/** 'YYYY-MM-DD' plus n calendar days. */
+function addDays(date, n) {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/**
+ * One entry per calendar day (in timeZone) from start to end, zero-filled.
+ * Meetings are counted on the local day they start. Without both bounds, only
+ * days that have meetings are listed.
+ */
+export function buildDailySeries(dayTotals, { start, end, timeZone }) {
+  const empty = (date) => ({ date, meetings: 0, meeting_minutes: 0, person_minutes: 0 });
+  let dates = [...dayTotals.keys()].sort();
+
+  if (start && end) {
+    const first = localTime(start, timeZone).date;
+    const last = localTime(new Date(new Date(end).getTime() - 1), timeZone).date;
+    const filled = [];
+    for (let date = first; date <= last && filled.length < MAX_SERIES_DAYS; date = addDays(date, 1)) {
+      filled.push(date);
+    }
+    dates = filled;
+  }
+
+  return dates.map((date) => {
+    const day = dayTotals.get(date) || empty(date);
+    return {
+      date,
+      meetings: day.meetings,
+      meeting_hours: round(day.meeting_minutes / 60),
+      person_hours: round(day.person_minutes / 60),
+    };
+  });
+}
+
 /** Insights across every meeting that overlaps a date range. Cancelled meetings count only in by_status. */
-export function computeSummary({ meetings, attendees, start = null, end = null }) {
+export function computeSummary({ meetings, attendees, start = null, end = null, timeZone = 'UTC' }) {
+  const zone = safeTimeZone(timeZone);
   const attendeesByMeeting = new Map();
   attendees.forEach((row) => {
     if (!attendeesByMeeting.has(row.meeting_id)) attendeesByMeeting.set(row.meeting_id, []);
@@ -195,6 +234,7 @@ export function computeSummary({ meetings, attendees, start = null, end = null }
   const people = new Map();
   const departments = new Map();
   const outside = [];
+  const dayTotals = new Map();
   let meetingMinutes = 0;
   let personMinutes = 0;
   let participantTotal = 0;
@@ -210,6 +250,13 @@ export function computeSummary({ meetings, attendees, start = null, end = null }
     const participants = buildParticipants(meeting, attendeesByMeeting.get(meeting.id) || []);
     meetingMinutes += duration;
     personMinutes += duration * participants.length;
+
+    const dayKey = localTime(meeting.start_time, zone).date;
+    const day = dayTotals.get(dayKey) || { meetings: 0, meeting_minutes: 0, person_minutes: 0 };
+    day.meetings += 1;
+    day.meeting_minutes += duration;
+    day.person_minutes += duration * participants.length;
+    dayTotals.set(dayKey, day);
     participantTotal += participants.length;
     let anyOutside = false;
 
@@ -258,7 +305,7 @@ export function computeSummary({ meetings, attendees, start = null, end = null }
   const invited = requiredCount + optionalCount;
 
   return {
-    range: { start, end },
+    range: { start, end, time_zone: zone },
     totals: {
       meetings: meetings.length,
       active_meetings: activeMeetings,
@@ -282,6 +329,7 @@ export function computeSummary({ meetings, attendees, start = null, end = null }
     people: [...people.values()]
       .map(({ minutes, ...rest }) => ({ ...rest, hours: round(minutes / 60) }))
       .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name)),
+    by_day: buildDailySeries(dayTotals, { start, end, timeZone: zone }),
     outside_working_hours: outside.sort(
       (a, b) => new Date(a.start_time) - new Date(b.start_time) || a.name.localeCompare(b.name)
     ),
@@ -295,6 +343,7 @@ export default {
   durationMinutes,
   checkWorkingHours,
   buildParticipants,
+  buildDailySeries,
   computeMeetingInsights,
   computeSummary,
 };

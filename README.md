@@ -6,9 +6,15 @@ for service responsibilities, authentication, synchronization, and fallback
 behavior. [Deployment instructions](docs/deployment.md) cover Docker Compose,
 local Kubernetes, and Calendar Service deployment to Cloud Run.
 
-Start the full local stack from this repository root:
+Start the full local stack from the `project` folder, where
+`docker-compose.yml` lives (Compose reads `.env` from that folder):
 
 ```sh
-cp .env.example .env
+cd project
+cp ../.env.example .env
 docker compose up --build
 ```
+
+Then open the app at http://localhost:8080 (set `FRONTEND_PORT` in
+`project/.env` to change the port). The frontend is served by nginx, which also proxies `/api/`
+to the Monolith.

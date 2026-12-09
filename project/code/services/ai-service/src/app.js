@@ -1,7 +1,11 @@
 import express from 'express';
+import { installMetrics } from './metrics.js';
 import axios from 'axios';
 
 const app = express();
+
+// GET /metrics for ops-service (Prometheus), plus per-request metrics.
+installMetrics(app);
 app.use(express.json({ limit: '1mb' }));
 app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
 

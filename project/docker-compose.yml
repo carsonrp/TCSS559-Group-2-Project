@@ -7,15 +7,15 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-meetingloop-local-only}
     volumes:
       - postgres-data:/var/lib/postgresql
-      - ./project/data/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
-      - ./project/data/migrations/001_user_availability.sql:/docker-entrypoint-initdb.d/002_user_availability.sql:ro
-      - ./project/data/migrations/002_action_items_dependencies.sql:/docker-entrypoint-initdb.d/003_action_items_dependencies.sql:ro
-      - ./project/data/migrations/003_calendar_events.sql:/docker-entrypoint-initdb.d/004_calendar_events.sql:ro
-      - ./project/data/migrations/004_meeting_schedule_changes.sql:/docker-entrypoint-initdb.d/005_meeting_schedule_changes.sql:ro
-      - ./project/data/migrations/005_phase3_infrastructure.sql:/docker-entrypoint-initdb.d/006_phase3_infrastructure.sql:ro
-      - ./project/data/seed.sql:/docker-entrypoint-initdb.d/007_seed.sql:ro
-      - ./project/data/seed_action_items_dependencies.sql:/docker-entrypoint-initdb.d/008_seed_dependencies.sql:ro
-      - ./project/data/seed_auth.sql:/docker-entrypoint-initdb.d/009_seed_auth.sql:ro
+      - ./data/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./data/migrations/001_user_availability.sql:/docker-entrypoint-initdb.d/002_user_availability.sql:ro
+      - ./data/migrations/002_action_items_dependencies.sql:/docker-entrypoint-initdb.d/003_action_items_dependencies.sql:ro
+      - ./data/migrations/003_calendar_events.sql:/docker-entrypoint-initdb.d/004_calendar_events.sql:ro
+      - ./data/migrations/004_meeting_schedule_changes.sql:/docker-entrypoint-initdb.d/005_meeting_schedule_changes.sql:ro
+      - ./data/migrations/005_phase3_infrastructure.sql:/docker-entrypoint-initdb.d/006_phase3_infrastructure.sql:ro
+      - ./data/seed.sql:/docker-entrypoint-initdb.d/007_seed.sql:ro
+      - ./data/seed_action_items_dependencies.sql:/docker-entrypoint-initdb.d/008_seed_dependencies.sql:ro
+      - ./data/seed_auth.sql:/docker-entrypoint-initdb.d/009_seed_auth.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -27,7 +27,7 @@ services:
 
   monolith:
     build:
-      context: ./project/code
+      context: ./code
       dockerfile: Dockerfile
     environment:
       PORT: 3000
@@ -41,12 +41,17 @@ services:
       JWT_EXPIRATION: ${JWT_EXPIRATION:-1d}
       CALENDAR_SERVICE_URL: http://calendar-service:3010
       NOTIFICATION_SERVICE_URL: http://notification-service:3020
+      INSIGHTS_SERVICE_URL: http://insights-service:3050
+      # ops-service Prometheus, queried by the authenticated /api/ops routes.
+      OPS_PROMETHEUS_URL: http://ops-prometheus:9090
     depends_on:
       postgres:
         condition: service_healthy
       calendar-service:
         condition: service_healthy
       notification-service:
+        condition: service_healthy
+      insights-service:
         condition: service_healthy
     ports:
       - "3000:3000"
@@ -59,7 +64,7 @@ services:
 
   calendar-service:
     build:
-      context: ./project/code/services/calendar-service
+      context: ./code/services/calendar-service
       dockerfile: Dockerfile
     environment:
       PORT: 3010
@@ -87,7 +92,7 @@ services:
 
   notification-service:
     build:
-      context: ./project/code/services/notification-service
+      context: ./code/services/notification-service
       dockerfile: Dockerfile
     environment:
       PORT: 3020
@@ -114,9 +119,32 @@ services:
       retries: 10
       start_period: 10s
 
+  insights-service:
+    build:
+      context: ./code/services/insights-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3050
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: meetingloop
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-meetingloop-local-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3050:3050"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3050/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
   graphql-service:
     build:
-      context: ./project/code/services/graphql-service
+      context: ./code/services/graphql-service
       dockerfile: Dockerfile
     environment:
       PORT: 3030
@@ -136,7 +164,7 @@ services:
 
   ai-service:
     build:
-      context: ./project/code/services/ai-service
+      context: ./code/services/ai-service
       dockerfile: Dockerfile
     environment:
       PORT: 3040
@@ -152,5 +180,59 @@ services:
       retries: 10
       start_period: 10s
 
+  # ---- ops-service: service analytics (Prometheus + Grafana) ----
+  # Prometheus collects GET /metrics from every service every 15 seconds and
+  # keeps 7 days of data. Grafana shows the "MeetingLoop services" dashboard.
+  ops-prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${OPS_RETENTION:-7d}
+    volumes:
+      - ./code/services/ops-service/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  ops-grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-meetingloop-local-only}
+      # Local development: anyone can view dashboards; editing needs the admin login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/meetingloop.json
+    volumes:
+      - ./code/services/ops-service/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./code/services/ops-service/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      ops-prometheus:
+        condition: service_healthy
+    ports:
+      - "${GRAFANA_PORT:-3100}:3000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      monolith:
+        condition: service_healthy
+      graphql-service:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
 volumes:
   postgres-data:
+  prometheus-data:
+  grafana-data:

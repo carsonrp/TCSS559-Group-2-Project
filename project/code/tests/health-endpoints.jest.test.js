@@ -4,6 +4,7 @@ import calendarApp from '../services/calendar-service/src/app.js';
 import notificationApp from '../services/notification-service/src/app.js';
 import graphqlApp from '../services/graphql-service/src/app.js';
 import aiApp from '../services/ai-service/src/app.js';
+import insightsApp from '../services/insights-service/src/app.js';
 
 const servers = [];
 
@@ -29,4 +30,5 @@ describe('Phase III health endpoints', () => {
   test('notification service health is available', () => checkHealth(notificationApp));
   test('GraphQL service health is available', () => checkHealth(graphqlApp));
   test('AI service health is available', () => checkHealth(aiApp));
+  test('insights service health is available', () => checkHealth(insightsApp));
 });

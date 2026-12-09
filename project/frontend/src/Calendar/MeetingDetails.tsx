@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchMeeting, MeetingDetail } from '../api/meetings';
 import { statusColor, statusLabel } from './status';
 import MeetingInsightsSection from '../Insights/MeetingInsightsSection';
+import { isAdmin, useSession } from '../api/auth';
 
 interface Props {
   meetingId: number;
@@ -12,6 +13,8 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'lo
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 export default function MeetingDetails({ meetingId, onClose }: Props) {
+  // Meeting Insights are admin-only.
+  const admin = isAdmin(useSession());
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,7 +72,7 @@ export default function MeetingDetails({ meetingId, onClose }: Props) {
               ))}
             </ul>
 
-            <MeetingInsightsSection meetingId={meeting.id} />
+            {admin && <MeetingInsightsSection meetingId={meeting.id} />}
           </>
         )}
       </aside>

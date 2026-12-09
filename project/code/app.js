@@ -9,9 +9,14 @@ import actionItemsDependenciesRouter from './src/modules/action-items-dependenci
 import insightsRouter from './src/modules/meetings/insights.routes.js';
 import { errorHandler, notFoundHandler } from './src/common/errors/index.js';
 import authRouter from './src/modules/auth/auth.routes.js';
-import { authenticateJWT } from './src/modules/auth/auth.middleware.js';
+import { installMetrics } from './src/common/metrics.js';
+import opsRouter from './src/modules/ops/index.js';
+import { authenticateJWT, requireRole } from './src/modules/auth/auth.middleware.js';
 
 const app = express();
+
+// GET /metrics for ops-service (Prometheus), plus per-request metrics.
+installMetrics(app);
 
 app.use(
   cors({
@@ -29,10 +34,12 @@ app.get('/health', (_req, res) => {
 app.use('/api/auth', authRouter);
 app.use('/api/meetings', authenticateJWT(), meetingRouter);
 app.use('/api/users', userRouter);
-app.use('/api/insights', authenticateJWT(), insightRouter);
+// Meeting Insights and service analytics are admin-only.
+app.use('/api/insights', authenticateJWT(), requireRole('admin'), insightRouter);
+app.use('/api/ops', authenticateJWT(), requireRole('admin'), opsRouter);
 app.use('/api', availabilityRouter);
 app.use('/api', authenticateJWT(), actionItemsDependenciesRouter);
-app.use('/api/insights', authenticateJWT(), insightsRouter);
+app.use('/api/insights', authenticateJWT(), requireRole('admin'), insightsRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
