@@ -15,7 +15,12 @@ const pool = new Pool({
   connectionTimeoutMillis: 3000,
 });
 pool.on('error', (error) => {
-  console.error('Unexpected Calendar Service PostgreSQL pool error:', error);
+  console.error(JSON.stringify({
+    level: 'error',
+    event: 'database.pool_error',
+    service: 'calendar-service',
+    message: error.message,
+  }));
 });
 
 export async function createEvent(event) {
@@ -182,15 +187,25 @@ export function closePool() {
 
 export async function waitForDatabase() {
   let delay = 1000;
-  console.log(`DB_HOST = ${dbHost}`);
   while (true) {
     try {
-      console.log('Attempting PostgreSQL connection');
       await pool.query('SELECT 1');
-      console.log('Successfully connected to PostgreSQL');
+      console.info(JSON.stringify({
+        level: 'info',
+        event: 'database.connection_succeeded',
+        service: 'calendar-service',
+        host: dbHost,
+      }));
       return;
     } catch (error) {
-      console.error(`Calendar Service PostgreSQL is not ready; retrying in ${delay}ms:`, error.message);
+      console.error(JSON.stringify({
+        level: 'error',
+        event: 'database.connection_failed',
+        service: 'calendar-service',
+        host: dbHost,
+        retry_in_ms: delay,
+        message: error.message,
+      }));
       await new Promise((resolve) => setTimeout(resolve, delay));
       delay = Math.min(delay * 2, 15000);
     }

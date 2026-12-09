@@ -36,6 +36,21 @@ afterAll(() => {
 });
 
 describe('Google Calendar REST provider', () => {
+  test('does not require a redirect URI for refresh-token synchronization', () => {
+    delete process.env.GOOGLE_REDIRECT_URI;
+    expect(provider.isGoogleCalendarConfigured()).toBe(true);
+  });
+
+  test('reports missing required settings without exposing credential values', () => {
+    const calendarId = process.env.GOOGLE_CALENDAR_ID;
+    delete process.env.GOOGLE_CALENDAR_ID;
+    expect(provider.isGoogleCalendarConfigured()).toBe(false);
+    expect(provider.getMissingGoogleCalendarSettings()).toContain('GOOGLE_CALENDAR_ID');
+    if (calendarId !== undefined) {
+      process.env.GOOGLE_CALENDAR_ID = calendarId;
+    }
+  });
+
   test('creates, reads, updates, and deletes Google events with 5-second timeouts', async () => {
     const event = {
       meeting_id: 17,

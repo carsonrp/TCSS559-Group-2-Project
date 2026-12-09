@@ -13,10 +13,18 @@ export function isGoogleCalendarConfigured() {
   return Boolean(
     process.env.GOOGLE_CLIENT_ID &&
     process.env.GOOGLE_CLIENT_SECRET &&
-    process.env.GOOGLE_REDIRECT_URI &&
     process.env.GOOGLE_REFRESH_TOKEN &&
     process.env.GOOGLE_CALENDAR_ID
   );
+}
+
+export function getMissingGoogleCalendarSettings() {
+  return [
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_REFRESH_TOKEN',
+    'GOOGLE_CALENDAR_ID',
+  ].filter((name) => !process.env[name]);
 }
 
 async function getAccessToken() {
@@ -26,13 +34,20 @@ async function getAccessToken() {
   if (cachedToken && Date.now() < tokenExpiresAt - 60000) {
     return cachedToken;
   }
-  const response = await retryAsync(() => axios.post(TOKEN_URL, new URLSearchParams({
+  const credentials = {
     client_id: process.env.GOOGLE_CLIENT_ID,
     client_secret: process.env.GOOGLE_CLIENT_SECRET,
-    redirect_uri: process.env.GOOGLE_REDIRECT_URI,
     refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
     grant_type: 'refresh_token',
-  }), { timeout: REQUEST_TIMEOUT_MS }));
+  };
+  if (process.env.GOOGLE_REDIRECT_URI) {
+    credentials.redirect_uri = process.env.GOOGLE_REDIRECT_URI;
+  }
+  const response = await retryAsync(() => axios.post(
+    TOKEN_URL,
+    new URLSearchParams(credentials),
+    { timeout: REQUEST_TIMEOUT_MS }
+  ));
   cachedToken = response.data.access_token;
   tokenExpiresAt = Date.now() + Number(response.data.expires_in || 3600) * 1000;
   return cachedToken;
@@ -85,6 +100,7 @@ export async function getGoogleEvent(eventId) {
 export default {
   createGoogleEvent,
   deleteGoogleEvent,
+  getMissingGoogleCalendarSettings,
   getGoogleEvent,
   isGoogleCalendarConfigured,
   updateGoogleEvent,

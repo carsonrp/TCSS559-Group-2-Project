@@ -31,22 +31,45 @@ export async function sendNotification(payload) {
     meetingTitle: meetingTitle.trim(),
   };
   if (process.env.NOTIFICATION_MOCK_MODE === 'true') {
-    console.info('Mock notification:', notification);
     await saveNotification({ ...notification, deliveryStatus: 'mocked' });
+    console.info(JSON.stringify({
+      level: 'info',
+      event: 'notification.succeeded',
+      delivery: 'mocked',
+      type,
+    }));
     return { success: true, sent: false, mock: true };
   }
   if (!isConfigured()) {
+    console.error(JSON.stringify({
+      level: 'error',
+      event: 'notification.failed',
+      type,
+      reason: 'smtp_not_configured',
+    }));
     throw new ServiceError('SMTP is not configured and mock mode is disabled', 503, 'SMTP_NOT_CONFIGURED');
   }
   try {
     await sendEmail(notification);
   } catch (error) {
     await saveNotification({ ...notification, deliveryStatus: 'failed' });
+    console.error(JSON.stringify({
+      level: 'error',
+      event: 'notification.failed',
+      type,
+      message: error.message,
+    }));
     throw new ServiceError('Email delivery failed', 502, 'EMAIL_DELIVERY_FAILED', {
       reason: error.message,
     });
   }
   await saveNotification({ ...notification, deliveryStatus: 'sent' });
+  console.info(JSON.stringify({
+    level: 'info',
+    event: 'notification.succeeded',
+    delivery: 'sent',
+    type,
+  }));
   return { success: true, sent: true };
 }
 

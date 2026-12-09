@@ -178,7 +178,54 @@ development-only. Set `NOTIFICATION_MOCK_MODE=false` and SMTP credentials to
 exercise email delivery; configure Google and LLM variables to enable those
 external integrations.
 
-## 6. Render deployment
+## 6. Local Kubernetes deployment
+
+Docker Desktop Kubernetes runs its own containerd image store; images listed
+by `docker images` are not automatically available to its `kind` node. This
+cluster is in `kind` mode, with cluster name `desktop` and node
+`desktop-control-plane`. Install the `kind` CLI if needed with
+`winget install Kubernetes.kind --exact`, rebuild if needed with
+`docker compose build`, then load all five Compose images into that cluster:
+
+```powershell
+docker ps -a --filter "label=io.x-k8s.kind.cluster"
+kind load docker-image --name desktop `
+  tcss559-group-2-project-monolith:latest `
+  tcss559-group-2-project-calendar-service:latest `
+  tcss559-group-2-project-notification-service:latest `
+  tcss559-group-2-project-graphql-service:latest `
+  tcss559-group-2-project-ai-service:latest
+
+$node = (kind get nodes --name desktop | Select-Object -First 1).Trim()
+docker exec $node crictl images
+docker exec $node crictl images | Select-String 'tcss559-group-2-project-(monolith|calendar-service|notification-service|graphql-service|ai-service)'
+```
+
+The five application manifests use `imagePullPolicy: Never` and matching local
+image names, so Kubernetes won't attempt a registry pull. To recover failed
+application image pulls without touching PostgreSQL:
+
+```powershell
+kubectl delete deployment monolith calendar-service notification-service graphql-service ai-service -n meetingloop --ignore-not-found=true
+kubectl apply -f deployment/kubernetes/monolith-deployment.yaml
+kubectl apply -f deployment/kubernetes/calendar-deployment.yaml
+kubectl apply -f deployment/kubernetes/notification-deployment.yaml
+kubectl apply -f deployment/kubernetes/graphql-deployment.yaml
+kubectl apply -f deployment/kubernetes/ai-deployment.yaml
+kubectl rollout status deployment/monolith -n meetingloop --timeout=180s
+kubectl rollout status deployment/calendar-service -n meetingloop --timeout=180s
+kubectl rollout status deployment/notification-service -n meetingloop --timeout=180s
+kubectl rollout status deployment/graphql-service -n meetingloop --timeout=180s
+kubectl rollout status deployment/ai-service -n meetingloop --timeout=180s
+kubectl get deployments -n meetingloop
+kubectl get pods -n meetingloop -o wide
+```
+
+Wait for the five application deployments to become Available and their Pods
+to report Running. See [`docs/deployment.md`](../docs/deployment.md) for
+rollout status commands, health checks, and database initialization.
+
+## 7. Render deployment
 
 `deploy/render.yaml` describes the web service. In Render, create a Web Service from this repository with root directory `project/code`, build command `npm install`, start command `npm start`, and the environment variables from `.env.example`, pointing `DB_*` at a hosted PostgreSQL database initialized with the scripts in `project/data`.
 

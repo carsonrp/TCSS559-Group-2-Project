@@ -15,7 +15,12 @@ export const pool = new Pool({
 });
 
 pool.on('error', (error) => {
-  console.error('Unexpected PostgreSQL pool error:', error);
+  console.error(JSON.stringify({
+    level: 'error',
+    event: 'database.pool_error',
+    service: 'monolith',
+    message: error.message,
+  }));
 });
 
 export default pool;

@@ -12,7 +12,12 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD || '',
   connectionTimeoutMillis: 5000,
 });
-pool.on('error', (error) => console.error('Notification Service PostgreSQL pool error:', error));
+pool.on('error', (error) => console.error(JSON.stringify({
+  level: 'error',
+  event: 'database.pool_error',
+  service: 'notification-service',
+  message: error.message,
+})));
 
 export async function saveNotification({ type, email, meetingTitle, deliveryStatus }) {
   const result = await pool.query(
@@ -30,15 +35,25 @@ export function closePool() {
 
 export async function waitForDatabase() {
   let delay = 1000;
-  console.log(`DB_HOST = ${dbHost}`);
   while (true) {
     try {
-      console.log('Attempting PostgreSQL connection');
       await pool.query('SELECT 1');
-      console.log('Successfully connected to PostgreSQL');
+      console.info(JSON.stringify({
+        level: 'info',
+        event: 'database.connection_succeeded',
+        service: 'notification-service',
+        host: dbHost,
+      }));
       return;
     } catch (error) {
-      console.error(`Notification Service PostgreSQL is not ready; retrying in ${delay}ms:`, error.message);
+      console.error(JSON.stringify({
+        level: 'error',
+        event: 'database.connection_failed',
+        service: 'notification-service',
+        host: dbHost,
+        retry_in_ms: delay,
+        message: error.message,
+      }));
       await new Promise((resolve) => setTimeout(resolve, delay));
       delay = Math.min(delay * 2, 15000);
     }

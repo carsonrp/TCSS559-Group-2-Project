@@ -1,5 +1,7 @@
 # Compiled class file
 *.class
+#debugging files too large
+*.tar
 
 # Log file
 *.log
