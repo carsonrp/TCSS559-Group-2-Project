@@ -1,0 +1,156 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: meetingloop
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-meetingloop-local-only}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./project/data/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./project/data/migrations/001_user_availability.sql:/docker-entrypoint-initdb.d/002_user_availability.sql:ro
+      - ./project/data/migrations/002_action_items_dependencies.sql:/docker-entrypoint-initdb.d/003_action_items_dependencies.sql:ro
+      - ./project/data/migrations/003_calendar_events.sql:/docker-entrypoint-initdb.d/004_calendar_events.sql:ro
+      - ./project/data/migrations/004_meeting_schedule_changes.sql:/docker-entrypoint-initdb.d/005_meeting_schedule_changes.sql:ro
+      - ./project/data/migrations/005_phase3_infrastructure.sql:/docker-entrypoint-initdb.d/006_phase3_infrastructure.sql:ro
+      - ./project/data/seed.sql:/docker-entrypoint-initdb.d/007_seed.sql:ro
+      - ./project/data/seed_action_items_dependencies.sql:/docker-entrypoint-initdb.d/008_seed_dependencies.sql:ro
+      - ./project/data/seed_auth.sql:/docker-entrypoint-initdb.d/009_seed_auth.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    ports:
+      - "5432:5432"
+
+  monolith:
+    build:
+      context: ./project/code
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: meetingloop
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-meetingloop-local-only}
+      JWT_SECRET: ${JWT_SECRET:-meetingloop-local-jwt-secret-change-me}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-1d}
+      CALENDAR_SERVICE_URL: http://calendar-service:3010
+      NOTIFICATION_SERVICE_URL: http://notification-service:3020
+    depends_on:
+      postgres:
+        condition: service_healthy
+      calendar-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  calendar-service:
+    build:
+      context: ./project/code/services/calendar-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3010
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: meetingloop
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-meetingloop-local-only}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:-}
+      GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3010:3010"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3010/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  notification-service:
+    build:
+      context: ./project/code/services/notification-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3020
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: meetingloop
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-meetingloop-local-only}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      NOTIFICATION_MOCK_MODE: ${NOTIFICATION_MOCK_MODE:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3020:3020"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3020/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  graphql-service:
+    build:
+      context: ./project/code/services/graphql-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3030
+      NODE_ENV: production
+      MONOLITH_URL: http://monolith:3000
+    depends_on:
+      monolith:
+        condition: service_healthy
+    ports:
+      - "3030:3030"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3030/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  ai-service:
+    build:
+      context: ./project/code/services/ai-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3040
+      LLM_API_URL: ${LLM_API_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    ports:
+      - "3040:3040"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3040/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres-data:

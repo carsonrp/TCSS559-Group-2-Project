@@ -1,18 +1,26 @@
 # MeetingLoop
 
-MeetingLoop is a meeting lifecycle management application: meetings, attendees and availability, dependencies between meetings, action items, and a readiness check that decides whether a meeting can proceed. The backend is a Node.js, Express, and PostgreSQL modular monolith.
+MeetingLoop is a meeting lifecycle management application: meetings, attendees and availability, dependencies between meetings, action items, and a readiness check that decides whether a meeting can proceed. Phase III keeps meeting and dependency workflows in a Node.js/Express modular monolith while deploying calendar, notification, GraphQL, and AI capabilities as services. See [the Phase III architecture](docs/phase3-architecture.md) for responsibilities, request paths, auth, and fallback rules.
 
 ## Folder layout
 
 ```text
 project/
 ├── README.md        this file
-├── code/            Node.js/Express backend (app.js, server.js, src/, unit tests in code/tests/)
+├── code/
+│   ├── src/modules/auth/             JWT authentication
+│   ├── src/modules/meetings/         Meeting management
+│   ├── src/modules/action-items-dependencies/
+│   └── services/
+│       ├── calendar-service/         Google Calendar sync and availability
+│       ├── notification-service/     SMTP and mock notifications
+│       ├── graphql-service/          GraphQL meeting facade
+│       └── ai-service/               LLM API adapter
 ├── data/            database schema, migrations, and sample data
 ├── tests/           Postman collections
 ├── deploy/          Dockerfile, Dockerfile.dockerignore, render.yaml
 ├── frontend/        React client (see frontend/README.md)
-└── docs/            UML diagrams
+└── docs/            UML diagrams and phase3-architecture.md
 ```
 
 Backend modules (`code/src/modules/`):
@@ -21,16 +29,21 @@ Backend modules (`code/src/modules/`):
 | --- | --- | --- |
 | Meeting Management | `meetings/`, `users/` | Meetings CRUD, attendees, availability, conflict check, meeting insights, users list |
 | Action Item and Dependency Management | `action-items-dependencies/` | Dependencies, readiness, action items, prerequisites |
-| Notifications | `notifications/` | Internal email notifications for meeting lifecycle changes |
-| Calendar Service | `services/calendar-service/` | Calendar event CRUD and common-availability slots |
+| Authentication | `auth/` | Login, JWT creation, and bearer-token validation |
+| Notification Service | `services/notification-service/` | SMTP/mock delivery and notification persistence |
+| Calendar Service | `services/calendar-service/` | Local event CRUD, Google Calendar synchronization, and common-availability slots |
+| GraphQL Service | `services/graphql-service/` | Authenticated GraphQL facade for meeting reads |
+| AI Service | `services/ai-service/` | OpenAI-compatible LLM API adapter |
 
-The APIs are documented as OpenAPI 3.0 files in `code/docs/`: `meeting-management.openapi.yaml`, `meeting-insights.openapi.yaml`, `action-items-dependencies.openapi.yaml`, `calendar-service-openapi.yaml`, `dependency-enforcement-openapi.yaml`, and `notification-service-openapi.yaml`. They can be viewed by pasting them into https://editor.swagger.io.
+The APIs are documented as OpenAPI 3.0 files in `code/docs/`: `meeting-management.openapi.yaml`, `meeting-insights.openapi.yaml`, `action-items-dependencies.openapi.yaml`, `calendar-service-openapi.yaml`, `dependency-enforcement-openapi.yaml`, and `notification-service-openapi.yaml`.
+
+The GraphQL and AI APIs are also described in `code/docs/phase3-services.openapi.yaml`.
 
 ## Prerequisites
 
 - Node.js 22+ and npm 10+
-- PostgreSQL 14+
-- Docker (for the container build)
+- Docker Engine with Docker Compose v2 (for the complete stack)
+- PostgreSQL 14+ for a local, non-container run
 
 ## 1. Install and configure
 
@@ -40,6 +53,9 @@ npm install
 cp .env.example .env
 ```
 
+For running a service directly outside Compose, also run `npm ci` in that
+service's directory under `code/services/`.
+
 Edit `.env` and set `DB_PASSWORD` (and the other values if your PostgreSQL setup differs). Never commit `.env`.
 
 | Variable | Default | Purpose |
@@ -48,9 +64,14 @@ Edit `.env` and set `DB_PASSWORD` (and the other values if your PostgreSQL setup
 | `DB_HOST`, `DB_PORT` | localhost, 5432 | PostgreSQL location |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | meetingloop, postgres, (empty) | PostgreSQL database and credentials |
 | `NODE_ENV` | development | Environment name |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | (empty) | SMTP transport for meeting notification email |
-| `CALENDAR_SERVICE_URL` | (empty) | Calendar Service base URL; set to `http://localhost:3010` to enable HTTP synchronization |
-| `INTERNAL_SERVICE_TOKEN` | (empty) | Shared credential protecting internal notification HTTP routes |
+| `JWT_SECRET` | (required for login) | Secret used to sign and verify JWTs |
+| `JWT_EXPIRATION` | `1d` | JWT lifetime accepted by jsonwebtoken |
+| `CALENDAR_SERVICE_URL` | `http://localhost:3010` | Calendar Service base URL |
+| `NOTIFICATION_SERVICE_URL` | `http://localhost:3020` | Notification Service base URL |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_CALENDAR_ID` | (empty) | Google Calendar OAuth and target calendar |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | (empty) | Notification Service SMTP transport |
+| `NOTIFICATION_MOCK_MODE` | `true` | Log and persist notifications without sending email |
+| `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` | (empty) | OpenAI-compatible endpoint for the AI Service |
 
 ## 2. Set up the database
 
@@ -63,8 +84,10 @@ psql -U postgres -d meetingloop -f ../data/migrations/001_user_availability.sql
 psql -U postgres -d meetingloop -f ../data/migrations/002_action_items_dependencies.sql
 psql -U postgres -d meetingloop -f ../data/migrations/003_calendar_events.sql
 psql -U postgres -d meetingloop -f ../data/migrations/004_meeting_schedule_changes.sql
+psql -U postgres -d meetingloop -f ../data/migrations/005_phase3_infrastructure.sql
 psql -U postgres -d meetingloop -f ../data/seed.sql
 psql -U postgres -d meetingloop -f ../data/seed_action_items_dependencies.sql
+psql -U postgres -d meetingloop -f ../data/seed_auth.sql
 ```
 
 | File | Creates |
@@ -74,12 +97,26 @@ psql -U postgres -d meetingloop -f ../data/seed_action_items_dependencies.sql
 | `migrations/002_action_items_dependencies.sql` | meeting_dependencies, action_items, prerequisites |
 | `migrations/003_calendar_events.sql` | Calendar Service events |
 | `migrations/004_meeting_schedule_changes.sql` | Transactional dependency schedule history |
+| `migrations/005_phase3_infrastructure.sql` | `users_auth`, Google sync fields, and `notification_records` |
 | `seed.sql` | 10 users, 15 meetings, and their attendees |
 | `seed_action_items_dependencies.sql` | 3 dependencies, 5 action items, 7 prerequisites |
+| `seed_auth.sql` | Local-only sample administrator account for Postman collections |
 
 The sample data covers each readiness outcome. With `as_of=2026-11-09T00:00:00Z`, meeting 11 is `ready`, 13 is `at_risk`, 15 is `not_ready` (overdue item), and 6 is `not_ready` (dependency order broken).
 
 To reset, run `DROP DATABASE meetingloop` (with the server stopped) and repeat the steps above.
+
+Create a password-hashed login account after applying migrations:
+
+```bash
+cd project/code
+npm run create-user -- admin@example.com Password123 admin
+```
+
+Choose a strong password outside local grading environments. No default
+credentials are inserted by local SQL setup. The root Compose development stack
+seeds `admin@example.com` with password `Password123`; change it immediately
+and never use this sample credential outside local development.
 
 ## 3. Run the backend
 
@@ -90,6 +127,9 @@ curl http://localhost:3000/health
 ```
 
 `npm run dev` starts it in watch mode.
+The backend retries PostgreSQL connections before listening. Login uses
+`POST /api/auth/login`; send its bearer token to meeting, insights, dependency,
+and action-item endpoints.
 
 ## 4. Test
 
@@ -120,40 +160,74 @@ npx newman run ../tests/postman/MeetingLoop.postman_collection.json
 
 Reset the database between runs, since both collections create and change data. The collections use a `baseUrl` variable, set to `http://localhost:3000`.
 
-## 5. Docker
+## 5. Docker Compose
 
-Build from `project/code`, using the Dockerfile in `project/deploy`:
+From the repository root, build and start PostgreSQL and every service:
 
-```bash
-cd project/code
-docker build -f ../deploy/Dockerfile -t meetingloop:latest .
-docker run --rm -p 3000:3000 --env-file .env -e DB_HOST=host.docker.internal meetingloop:latest
-curl http://localhost:3000/health
+```sh
+cp .env.example .env
+docker compose up --build
 ```
 
-`DB_HOST=host.docker.internal` lets the container reach PostgreSQL running on your machine (Docker Desktop on macOS and Windows). The ignore rules are in `deploy/Dockerfile.dockerignore`, which Docker applies automatically to builds that use `deploy/Dockerfile`; they keep `node_modules` and `.env` out of the image.
+The stack exposes the Monolith at `:3000`, Calendar at `:3010`, Notification
+at `:3020`, GraphQL at `:3030`, and AI at `:3040`. PostgreSQL initializes the
+schema, migrations, and sample data on first startup and persists it in a named
+volume. Its health check gates all database-backed services; each backend also
+retries database connections. The default local JWT and database values are
+development-only. Set `NOTIFICATION_MOCK_MODE=false` and SMTP credentials to
+exercise email delivery; configure Google and LLM variables to enable those
+external integrations.
 
-## 6. Render deployment
+## 6. Local Kubernetes deployment
+
+Docker Desktop Kubernetes runs its own containerd image store; images listed
+by `docker images` are not automatically available to its `kind` node. This
+cluster is in `kind` mode, with cluster name `desktop` and node
+`desktop-control-plane`. Install the `kind` CLI if needed with
+`winget install Kubernetes.kind --exact`, rebuild if needed with
+`docker compose build`, then load all five Compose images into that cluster:
+
+```powershell
+docker ps -a --filter "label=io.x-k8s.kind.cluster"
+kind load docker-image --name desktop `
+  tcss559-group-2-project-monolith:latest `
+  tcss559-group-2-project-calendar-service:latest `
+  tcss559-group-2-project-notification-service:latest `
+  tcss559-group-2-project-graphql-service:latest `
+  tcss559-group-2-project-ai-service:latest
+
+$node = (kind get nodes --name desktop | Select-Object -First 1).Trim()
+docker exec $node crictl images
+docker exec $node crictl images | Select-String 'tcss559-group-2-project-(monolith|calendar-service|notification-service|graphql-service|ai-service)'
+```
+
+The five application manifests use `imagePullPolicy: Never` and matching local
+image names, so Kubernetes won't attempt a registry pull. To recover failed
+application image pulls without touching PostgreSQL:
+
+```powershell
+kubectl delete deployment monolith calendar-service notification-service graphql-service ai-service -n meetingloop --ignore-not-found=true
+kubectl apply -f deployment/kubernetes/monolith-deployment.yaml
+kubectl apply -f deployment/kubernetes/calendar-deployment.yaml
+kubectl apply -f deployment/kubernetes/notification-deployment.yaml
+kubectl apply -f deployment/kubernetes/graphql-deployment.yaml
+kubectl apply -f deployment/kubernetes/ai-deployment.yaml
+kubectl rollout status deployment/monolith -n meetingloop --timeout=180s
+kubectl rollout status deployment/calendar-service -n meetingloop --timeout=180s
+kubectl rollout status deployment/notification-service -n meetingloop --timeout=180s
+kubectl rollout status deployment/graphql-service -n meetingloop --timeout=180s
+kubectl rollout status deployment/ai-service -n meetingloop --timeout=180s
+kubectl get deployments -n meetingloop
+kubectl get pods -n meetingloop -o wide
+```
+
+Wait for the five application deployments to become Available and their Pods
+to report Running. See [`docs/deployment.md`](../docs/deployment.md) for
+rollout status commands, health checks, and database initialization.
+
+## 7. Render deployment
 
 `deploy/render.yaml` describes the web service. In Render, create a Web Service from this repository with root directory `project/code`, build command `npm install`, start command `npm start`, and the environment variables from `.env.example`, pointing `DB_*` at a hosted PostgreSQL database initialized with the scripts in `project/data`.
-
-## Calendar Service
-
-The independent Calendar Service lives in `code/services/calendar-service`. Run
-`docker compose -f services/calendar-service/docker-compose.yml up --build` from
-`project/code` for its local example, or use `npm start` in that service directory
-with the same database configuration as MeetingLoop. Set `CALENDAR_SERVICE_URL`
-on the MeetingLoop API to the Calendar Service base URL; meeting create, update,
-reschedule, and delete operations then synchronize events over HTTP. The
-Calendar Service requires the `003_calendar_events.sql` migration.
-
-SMTP must be configured for email delivery. Without SMTP settings, email
-notifications are explicitly skipped and logged; failures from a configured SMTP
-provider or Calendar Service are surfaced to the API caller after the PostgreSQL
-meeting transaction has committed.
-The notification service depends only on the provider's `sendEmail` interface;
-future SendGrid, Microsoft Graph, or SES adapters can replace the SMTP provider
-without changing meeting or dependency business logic.
 
 ## Current implementation
 
@@ -162,15 +236,20 @@ Completed:
 - Meeting Management: meeting create, read, update, delete, and list (paging or date range); attendees; user availability; attendee conflict detection; common availability; users list.
 - Action Item and Dependency Management: dependencies with cycle and minimum-gap checks, readiness check, action items with a status lifecycle, prerequisites.
 - Backend dependency enforcement with recursive transactional schedule propagation, blocking, cycle detection, and schedule history.
-- SMTP-backed lifecycle email notifications and an independently deployable Calendar Service.
-- PostgreSQL schema, sample data, unit tests, Postman collections, Dockerfile.
+- JWT authentication and user account management with bcrypt password hashes.
+- Google Calendar retries, local event persistence, and failed-sync fallback.
+- Standalone SMTP/mock Notification Service with persisted delivery records.
+- GraphQL meeting facade, configurable LLM adapter, and health endpoints for every service.
+- PostgreSQL schema, migrations, sample data, tests, OpenAPI specifications, and root Compose deployment.
 
-Planned for Phase III:
+## Authentication and service calls
 
-- AI Meeting Lifecycle Assistant (LLM with tool calling over these APIs).
-- Google Calendar integration.
-- Dependency order check when a meeting's time is changed.
-- Separate services behind an API gateway, and frontend integration.
+`POST /api/auth/login` accepts an email and password and returns a JWT and public
+user record. `POST /notifications` belongs to the standalone Notification
+Service; the Monolith forwards lifecycle notifications there. GraphQL forwards
+the caller's JWT to the Monolith, and the AI service sends configured prompts to
+the LLM endpoint. Google Calendar outages leave local event data and meeting
+records durable, with `sync_status=failed`.
 
 ## Conventions
 

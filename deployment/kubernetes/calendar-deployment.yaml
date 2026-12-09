@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calendar-service
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: calendar-service
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: calendar-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: calendar-service
+        app.kubernetes.io/part-of: meetingloop
+    spec:
+      containers:
+        - name: calendar-service
+          image: tcss559-group-2-project-calendar-service:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 3010
+          env:
+            - name: PORT
+              value: "3010"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: meetingloop-secrets
+                  key: DB_PASSWORD
+            - name: GOOGLE_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: meetingloop-secrets
+                  key: GOOGLE_CLIENT_ID
+            - name: GOOGLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: meetingloop-secrets
+                  key: GOOGLE_CLIENT_SECRET
+            - name: GOOGLE_REFRESH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: meetingloop-secrets
+                  key: GOOGLE_REFRESH_TOKEN
+          envFrom:
+            - configMapRef:
+                name: meetingloop-config
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

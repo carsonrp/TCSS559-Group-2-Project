@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: monolith
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: monolith
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: monolith
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graphql-service
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: graphql-service
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: graphql-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: graphql-service
+        app.kubernetes.io/part-of: meetingloop
+    spec:
+      containers:
+        - name: graphql-service
+          image: tcss559-group-2-project-graphql-service:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 3030
+          env:
+            - name: PORT
+              value: "3030"
+          envFrom:
+            - configMapRef:
+                name: meetingloop-config
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

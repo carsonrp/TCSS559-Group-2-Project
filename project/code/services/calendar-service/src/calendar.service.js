@@ -1,5 +1,6 @@
 import * as repository from './calendar.repository.js';
 import { ServiceError } from './errors.js';
+import { syncCreatedEvent, syncDeletedEvent, syncUpdatedEvent } from './calendarSync.service.js';
 
 function parseId(value, field = 'id') {
   const id = Number(value);
@@ -13,10 +14,14 @@ function validateEventUpdate(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new ServiceError('Event update body must be an object', 422, 'VALIDATION_ERROR');
   }
-  const allowedFields = new Set(['start_time', 'end_time', 'status']);
+  const allowedFields = new Set(['start_time', 'end_time', 'status', 'title', 'description']);
   const keys = Object.keys(payload);
   if (keys.length === 0 || keys.some((key) => !allowedFields.has(key))) {
-    throw new ServiceError('Provide only start_time, end_time, or status', 422, 'VALIDATION_ERROR');
+    throw new ServiceError(
+      'Provide only start_time, end_time, status, title, or description',
+      422,
+      'VALIDATION_ERROR'
+    );
   }
   const normalized = { ...payload };
   for (const field of ['start_time', 'end_time']) {
@@ -34,6 +39,16 @@ function validateEventUpdate(payload) {
   }
   if (normalized.status !== undefined) {
     normalized.status = normalized.status.trim();
+  }
+  if (normalized.title !== undefined &&
+      (typeof normalized.title !== 'string' || !normalized.title.trim() || normalized.title.length > 200)) {
+    throw new ServiceError('title must contain 1 to 200 characters', 422, 'VALIDATION_ERROR');
+  }
+  if (normalized.title !== undefined) {
+    normalized.title = normalized.title.trim();
+  }
+  if (normalized.description !== undefined && typeof normalized.description !== 'string') {
+    throw new ServiceError('description must be a string', 422, 'VALIDATION_ERROR');
   }
   return normalized;
 }
@@ -116,7 +131,8 @@ export function subtractBusyTimes(available, busyTimes) {
 }
 
 export async function createCalendarEvent(payload) {
-  return repository.createEvent(repository.validateEvent(payload));
+  const event = await repository.createEvent(repository.validateEvent(payload));
+  return syncCreatedEvent(event);
 }
 
 export async function getCalendarEvent(id) {
@@ -139,7 +155,8 @@ export async function updateCalendarEvent(id, payload) {
   if (end <= start) {
     throw new ServiceError('end_time must be after start_time', 422, 'VALIDATION_ERROR');
   }
-  return repository.updateEvent(eventId, update);
+  const event = await repository.updateEvent(eventId, update);
+  return syncUpdatedEvent(event);
 }
 
 export async function updateCalendarEventByMeetingId(meetingId, payload) {
@@ -152,17 +169,27 @@ export async function updateCalendarEventByMeetingId(meetingId, payload) {
   if (new Date(update.end_time ?? current.end_time) <= new Date(update.start_time ?? current.start_time)) {
     throw new ServiceError('end_time must be after start_time', 422, 'VALIDATION_ERROR');
   }
-  return repository.updateEventByMeetingId(id, update);
+  const event = await repository.updateEventByMeetingId(id, update);
+  return syncUpdatedEvent(event);
 }
 
 export async function deleteCalendarEvent(id) {
-  if (!(await repository.deleteEvent(parseId(id)))) {
+  const event = await repository.findEventById(parseId(id));
+  if (!event) {
     throw new ServiceError(`Calendar event ${id} was not found`, 404, 'CALENDAR_EVENT_NOT_FOUND');
   }
+  const cancelled = await repository.markEventCancelled(event.meeting_id);
+  await syncDeletedEvent(cancelled);
 }
 
 export async function deleteCalendarEventByMeetingId(meetingId) {
-  await repository.deleteEventByMeetingId(parseId(meetingId, 'meeting_id'));
+  const id = parseId(meetingId, 'meeting_id');
+  const current = await repository.findEventByMeetingId(id);
+  if (!current) {
+    return;
+  }
+  const cancelled = await repository.markEventCancelled(id);
+  await syncDeletedEvent(cancelled);
 }
 
 export async function findAvailableSlots(rawUserIds) {
