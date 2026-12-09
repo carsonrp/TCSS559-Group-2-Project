@@ -169,7 +169,7 @@ services:
     environment:
       AI_PORT: 3040
       MONOLITH_URL: http://monolith:3000
-      AI_MODE: ${AI_MODE:-}
+      AI_MOCK: ${AI_MOCK:-}
       LLM_API_URL: ${LLM_API_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}

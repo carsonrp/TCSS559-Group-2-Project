@@ -47,3 +47,10 @@
   stroke-width: 1.5;
   stroke-linejoin: round;
 }
+
+.ai-usage-chart { margin: 12px 0 0; }
+.ai-usage-chart svg { width: 100%; height: auto; display: block; }
+.ai-bar-ok { fill: #3b82f6; }
+.ai-bar-failed { fill: #f59e0b; }
+.ai-key-ok { color: #3b82f6; font-weight: 600; }
+.ai-key-failed { color: #b45309; font-weight: 600; }

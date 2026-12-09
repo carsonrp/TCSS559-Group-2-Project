@@ -25,8 +25,20 @@ spec:
             - name: http
               containerPort: 3040
           env:
-            - name: PORT
+            - name: AI_PORT
               value: "3040"
+            - name: LLM_API_URL
+              value: https://api.groq.com/openai/v1/chat/completions
+            - name: LLM_MODEL
+              value: openai/gpt-oss-120b
+            # Create with: kubectl create secret generic ai-service-llm -n meetingloop --from-literal=LLM_API_KEY=<key>
+            # Without it the pod runs in mock mode.
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ai-service-llm
+                  key: LLM_API_KEY
+                  optional: true
           envFrom:
             - configMapRef:
                 name: meetingloop-config

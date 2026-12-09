@@ -1,6 +1,10 @@
+import { performance } from 'node:perf_hooks';
 import { Router } from 'express';
+import { chainDuration, chainRequests } from './aiMetrics.js';
 import { runActionItemChain } from './chains/actionItems.js';
 import { runMeetingPrepChain } from './chains/meetingPrep.js';
+import { LlmUnavailableError } from './llm/client.js';
+import { createTrace, traceLlm, traceMonolith } from './trace.js';
 
 const MAX_NOTES = 20000;
 const MAX_QUESTION = 1000;
@@ -27,6 +31,26 @@ function requireMeetingId(req, res, next) {
   return next();
 }
 
+// Runs one chain with step tracing and usage metrics. The response carries
+// the request id and every step, so the UI and the logs show the same trace.
+async function runChain(chain, deps, run) {
+  const trace = createTrace(chain);
+  const started = performance.now();
+  let result = 'ok';
+  try {
+    const data = await run({ llm: traceLlm(deps.llm, trace), monolith: traceMonolith(deps.monolith, trace), trace });
+    return { ...data, request_id: trace.requestId, steps: trace.steps };
+  } catch (error) {
+    result = error instanceof LlmUnavailableError ? 'llm_unavailable' : 'error';
+    throw error;
+  } finally {
+    const seconds = (performance.now() - started) / 1000;
+    chainRequests.inc({ chain, mode: deps.llm.mode, result });
+    chainDuration.observe({ chain }, seconds);
+    trace.log({ level: 'info', event: 'ai.chain.done', chain, request_id: trace.requestId, mode: deps.llm.mode, result, latency_ms: Math.round(seconds * 1000) });
+  }
+}
+
 export function createRouter(deps) {
   const router = Router();
 
@@ -39,7 +63,9 @@ export function createRouter(deps) {
       return validationError(res, 'save must be a boolean', 'save');
     }
     try {
-      const result = await runActionItemChain({ meetingId, notes, save, token: req.token }, deps);
+      const result = await runChain('action_items', deps, (traced) =>
+        runActionItemChain({ meetingId, notes, save, token: req.token }, traced)
+      );
       return res.status(save === false ? 200 : 201).json({ data: result });
     } catch (error) {
       return next(error);
@@ -52,9 +78,8 @@ export function createRouter(deps) {
       return validationError(res, `question must contain 1 to ${MAX_QUESTION} characters`, 'question');
     }
     try {
-      const result = await runMeetingPrepChain(
-        { meetingId, question: question?.trim() ?? DEFAULT_QUESTION, token: req.token },
-        deps
+      const result = await runChain('meeting_prep', deps, (traced) =>
+        runMeetingPrepChain({ meetingId, question: question?.trim() ?? DEFAULT_QUESTION, token: req.token }, traced)
       );
       return res.status(200).json({ data: result });
     } catch (error) {

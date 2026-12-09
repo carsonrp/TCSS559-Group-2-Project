@@ -17,7 +17,7 @@ project/
 │       ├── insights-service/         Meeting statistics (read-only)
 │       ├── graphql-service/          GraphQL API for meetings and insights
 │       ├── ops-service/              Service analytics (Prometheus + Grafana config)
-│       └── ai-service/               LLM API adapter
+│       └── ai-service/               AI chains (notes to action items, meeting preparation)
 ├── data/            database schema, migrations, and sample data
 ├── tests/           Postman collections
 ├── deploy/          Dockerfile, Dockerfile.dockerignore, render.yaml
@@ -37,7 +37,7 @@ Backend modules (`code/src/modules/`):
 | Calendar Service | `services/calendar-service/` | Local event CRUD, Google Calendar synchronization, and common-availability slots |
 | GraphQL Service | `services/graphql-service/` | Authenticated read API over the REST services; schema in `src/schema.graphql` (meetings and their relations, users, availability, action items, insights) |
 | ops-service | `services/ops-service/` | Service analytics: Prometheus collects every service's `/metrics`; Grafana dashboard and the frontend Ops tab (`/api/ops`) |
-| AI Service | `services/ai-service/` | OpenAI-compatible LLM API adapter |
+| AI Service | `services/ai-service/` | Two LLM chains over MeetingLoop data, with mock mode (see `services/ai-service/README.md`) |
 
 The APIs are documented as OpenAPI 3.0 files in `code/docs/`: `meeting-management.openapi.yaml`, `meeting-insights.openapi.yaml`, `action-items-dependencies.openapi.yaml`, `calendar-service-openapi.yaml`, `dependency-enforcement-openapi.yaml`, and `notification-service-openapi.yaml`.
 

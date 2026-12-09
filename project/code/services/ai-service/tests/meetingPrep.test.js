@@ -194,3 +194,11 @@ test('request checks: token, question, unknown meeting', async () => {
   assert.equal((await post(app(), { meeting_id: 15, question: '' })).status, 422);
   assert.equal((await post(app(), { meeting_id: 99 })).status, 404);
 });
+
+test('each tool call is logged as its own step', async () => {
+  const llm = scriptedLlm([[['get_readiness', { meeting_id: 15 }]], { summary: 'Not ready.' }]);
+  const res = await post(createApp({ llm, monolith: fakeMonolith() }), { meeting_id: 15 });
+  const names = res.body.data.steps.map((s) => s.step);
+  assert.ok(names.includes('tool.get_readiness'));
+  assert.equal(names.filter((n) => n === 'llm.chat').length, 2);
+});

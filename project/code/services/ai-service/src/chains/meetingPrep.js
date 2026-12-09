@@ -1,6 +1,7 @@
 import { LlmUnavailableError, parseJson } from '../llm/client.js';
 import { UpstreamError } from '../tools/monolith.js';
 import { isIsoDate, normalizeText } from '../validate.js';
+import { toolCalls } from '../aiMetrics.js';
 import { participantsOf } from './actionItems.js';
 
 const MAX_ROUNDS = 6;
@@ -55,7 +56,7 @@ function slotKey(start, end) {
   return `${new Date(start).toISOString()}|${new Date(end).toISOString()}`;
 }
 
-function createToolRunner({ monolith, token, participants }) {
+function createToolRunner({ monolith, token, participants, trace }) {
   const calls = [];
   const checkedSlots = new Map();
 
@@ -81,8 +82,7 @@ function createToolRunner({ monolith, token, participants }) {
     },
   };
 
-  async function run(name, args) {
-    calls.push({ name, arguments: args });
+  async function execute(name, args) {
     const handler = handlers[name];
     if (!handler) {
       return { error: `Unknown tool ${name}` };
@@ -96,6 +96,20 @@ function createToolRunner({ monolith, token, participants }) {
       if (error instanceof UpstreamError && error.status < 500) {
         return { error: error.code };
       }
+      throw error;
+    }
+  }
+
+  async function run(name, args) {
+    calls.push({ name, arguments: args });
+    const tool = handlers[name] ? name : 'unknown';
+    const call = () => execute(name, args);
+    try {
+      const result = trace ? await trace.step(`tool.${tool}`, call) : await call();
+      toolCalls.inc({ tool, result: result?.error ? 'error' : 'ok' });
+      return result;
+    } catch (error) {
+      toolCalls.inc({ tool, result: 'error' });
       throw error;
     }
   }
@@ -270,10 +284,10 @@ async function checkAnswer(answer, { readiness, tools, meetingId, now }) {
   };
 }
 
-export async function runMeetingPrepChain({ meetingId, question, token, now = new Date() }, { llm, monolith }) {
+export async function runMeetingPrepChain({ meetingId, question, token, now = new Date() }, { llm, monolith, trace }) {
   const meeting = await monolith.getMeeting(meetingId, token);
   const readiness = await monolith.getReadiness(meetingId, token);
-  const tools = createToolRunner({ monolith, token, participants: participantsOf(meeting) });
+  const tools = createToolRunner({ monolith, token, participants: participantsOf(meeting), trace });
 
   const answer = llm.mode === 'mock'
     ? await runMockPlan({ tools, meetingId, now })

@@ -6,7 +6,7 @@ info:
     Two LLM chains over MeetingLoop data. Both call the monolith with the caller's JWT.
     Chain 1 turns meeting notes into proposed action items. Chain 2 prepares a user for a
     meeting with read-only tools and may propose a new time, which the user must confirm.
-    Without LLM settings, or with AI_MODE=mock, both chains run in mock mode and the
+    Without LLM settings, or with AI_MOCK=true, both chains run in mock mode and the
     response says "mode": "mock".
 servers:
   - url: http://localhost:3040
@@ -27,6 +27,16 @@ paths:
           content:
             application/json:
               example: { status: ok, mode: live }
+  /metrics:
+    get:
+      tags: [Health]
+      security: []
+      summary: Prometheus metrics, including AI usage (ai_chain_requests_total, ai_llm_tokens_total, ai_llm_latency_seconds)
+      responses:
+        '200':
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain: {}
   /chains/action-items:
     post:
       tags: [AI]
@@ -70,6 +80,10 @@ paths:
                       rejected:
                         type: array
                         items: { $ref: '#/components/schemas/Rejected' }
+                      request_id: { type: string, format: uuid }
+                      steps:
+                        type: array
+                        items: { $ref: '#/components/schemas/Step' }
         '200':
           description: With save false, the checked items are returned in proposed and nothing is saved.
         '400': { $ref: '#/components/responses/InvalidJson' }
@@ -139,6 +153,10 @@ paths:
                       rejected:
                         type: array
                         items: { $ref: '#/components/schemas/Rejected' }
+                      request_id: { type: string, format: uuid }
+                      steps:
+                        type: array
+                        items: { $ref: '#/components/schemas/Step' }
         '400': { $ref: '#/components/responses/InvalidJson' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/MeetingNotFound' }
@@ -152,6 +170,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    Step:
+      type: object
+      description: One logged step of the chain.
+      properties:
+        step: { type: string, example: tool.get_readiness }
+        status: { type: string, enum: [ok, error] }
+        latency_ms: { type: integer }
+        prompt_tokens: { type: integer }
+        completion_tokens: { type: integer }
+        error: { type: string }
     Mode:
       type: string
       enum: [live, mock]

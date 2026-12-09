@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { byLabel, GRAFANA_URL, promQuery, promRange, PromSeries } from '../api/ops';
+import AiUsagePanel from './AiUsagePanel';
 import '../Insights/Insights.css';
 import './Ops.css';
 
@@ -239,6 +240,8 @@ export default function OpsPage() {
                 </table>
               )}
             </section>
+
+            <AiUsagePanel />
 
             <section className="insights-card">
               <h3>GraphQL operations</h3>

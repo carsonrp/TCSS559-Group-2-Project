@@ -1,4 +1,6 @@
+import { performance } from 'node:perf_hooks';
 import axios from 'axios';
+import { llmLatency, llmRequests, llmTokens } from '../aiMetrics.js';
 
 export class LlmUnavailableError extends Error {}
 
@@ -35,16 +37,32 @@ export function createLiveClient({ url, key, model, timeoutMs = 15000, retries =
     throw new LlmUnavailableError(reason);
   }
 
-  async function send(messages, tools) {
+  async function send(messages, tools, onUsage) {
     const body = { model, messages, temperature: 0 };
     if (tools) {
       body.tools = tools;
       body.tool_choice = 'auto';
     }
-    const response = await http.post(url, body, {
-      timeout: timeoutMs,
-      headers: { authorization: `Bearer ${key}` },
-    });
+    const started = performance.now();
+    let response;
+    try {
+      response = await http.post(url, body, {
+        timeout: timeoutMs,
+        headers: { authorization: `Bearer ${key}` },
+      });
+    } catch (error) {
+      llmRequests.inc({ result: error.response?.status === 429 ? 'rate_limited' : 'error' });
+      throw error;
+    } finally {
+      llmLatency.observe({}, (performance.now() - started) / 1000);
+    }
+    llmRequests.inc({ result: 'ok' });
+    const usage = response.data?.usage;
+    if (usage) {
+      llmTokens.inc({ type: 'prompt' }, usage.prompt_tokens ?? 0);
+      llmTokens.inc({ type: 'completion' }, usage.completion_tokens ?? 0);
+      onUsage?.(usage);
+    }
     const message = response.data?.choices?.[0]?.message;
     if (!message) {
       throw new Error('LLM returned no message');
@@ -54,8 +72,9 @@ export function createLiveClient({ url, key, model, timeoutMs = 15000, retries =
 
   return {
     mode: 'live',
-    completeJson: (messages) => withRetry(async () => parseJson((await send(messages)).content)),
-    chat: (messages, tools) => withRetry(() => send(messages, tools)),
+    completeJson: (messages, _mockOutput, { onUsage } = {}) =>
+      withRetry(async () => parseJson((await send(messages, undefined, onUsage)).content)),
+    chat: (messages, tools, { onUsage } = {}) => withRetry(() => send(messages, tools, onUsage)),
   };
 }
 
@@ -70,8 +89,8 @@ export function createMockClient() {
 }
 
 export function createLlmClient(env = process.env) {
-  const { AI_MODE, LLM_API_URL, LLM_API_KEY, LLM_MODEL, LLM_TIMEOUT_MS } = env;
-  if (AI_MODE === 'mock' || !LLM_API_URL || !LLM_API_KEY || !LLM_MODEL) {
+  const { AI_MOCK, AI_MODE, LLM_API_URL, LLM_API_KEY, LLM_MODEL, LLM_TIMEOUT_MS } = env;
+  if (AI_MOCK === 'true' || AI_MODE === 'mock' || !LLM_API_URL || !LLM_API_KEY || !LLM_MODEL) {
     return createMockClient();
   }
   return createLiveClient({

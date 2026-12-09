@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
-import { createLiveClient, createMockClient } from '../src/llm/client.js';
+import { createLiveClient, createLlmClient, createMockClient } from '../src/llm/client.js';
 import { UpstreamError } from '../src/tools/monolith.js';
 import { isIsoDate, validateItems } from '../src/validate.js';
 
@@ -160,4 +160,28 @@ test('request checks: token, body, unknown meeting', async () => {
   const missing = await post(app(), { meeting_id: 99, notes });
   assert.equal(missing.status, 404);
   assert.equal(missing.body.error.code, 'MEETING_NOT_FOUND');
+});
+
+test('the response lists each step with its latency, and /metrics counts the run', async () => {
+  const content = JSON.stringify({ items: [{ description: 'Send summary', owner_id: 2, due_date: null, evidence_quote: 'Daniel will send the roadmap summary after the call.' }] });
+  const http = { post: async () => ({ data: { choices: [{ message: { content } }], usage: { prompt_tokens: 120, completion_tokens: 30 } } }) };
+  const app = createApp({ llm: createLiveClient({ url: 'http://llm', key: 'k', model: 'm', http }), monolith: fakeMonolith() });
+  const res = await post(app, { meeting_id: 11, notes });
+  const steps = res.body.data.steps;
+  assert.deepEqual(steps.map((s) => s.step), ['monolith.getMeeting', 'llm.complete', 'monolith.createActionItem']);
+  assert.ok(steps.every((s) => s.status === 'ok' && Number.isInteger(s.latency_ms)));
+  assert.equal(steps[1].prompt_tokens, 120);
+  assert.match(res.body.data.request_id, /^[0-9a-f-]{36}$/);
+
+  const server = app.listen(0);
+  const text = await (await fetch(`http://127.0.0.1:${server.address().port}/metrics`)).text();
+  server.close();
+  assert.match(text, /ai_chain_requests_total\{chain="action_items",mode="live",result="ok"\} \d+/);
+  assert.match(text, /ai_llm_tokens_total\{type="prompt"\} \d+/);
+});
+
+test('AI_MOCK=true selects mock mode even with LLM settings', () => {
+  const llm = createLlmClient({ AI_MOCK: 'true', LLM_API_URL: 'u', LLM_API_KEY: 'k', LLM_MODEL: 'm' });
+  assert.equal(llm.mode, 'mock');
+  assert.equal(createLlmClient({ LLM_API_URL: 'u', LLM_API_KEY: 'k', LLM_MODEL: 'm' }).mode, 'live');
 });
