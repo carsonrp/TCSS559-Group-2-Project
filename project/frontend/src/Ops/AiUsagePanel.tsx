@@ -12,7 +12,7 @@ const QUERIES = {
   requests: 'sum(increase(ai_chain_requests_total[1h]))',
   failures: 'sum(increase(ai_chain_requests_total{result!="ok"}[1h]))',
   mock: 'sum(increase(ai_chain_requests_total{mode="mock"}[1h]))',
-  latency: 'sum(increase(ai_llm_latency_seconds_sum[1h])) / sum(increase(ai_llm_latency_seconds_count[1h]))',
+  latency: 'sum(ai_llm_latency_seconds_sum) / sum(ai_llm_latency_seconds_count)',
   tokens: 'sum(increase(ai_llm_tokens_total[1h]))',
   history: 'sum by (result) (increase(ai_chain_requests_total[5m]))',
 };
@@ -90,7 +90,7 @@ export default function AiUsagePanel() {
         <>
           <div className="stat-tiles">
             <Stat label="AI requests" value={Math.round(usage.requests).toString()} note={`${Math.round(usage.mock)} in mock mode`} />
-            <Stat label="Avg LLM latency" value={usage.latency ? `${usage.latency.toFixed(2)} s` : '—'} />
+            <Stat label="Avg LLM latency" value={usage.latency ? `${usage.latency.toFixed(2)} s` : '—'} note="since the service started" />
             <Stat label="Tokens" value={Math.round(usage.tokens).toLocaleString()} />
             <Stat label="Failures and fallbacks" value={Math.round(usage.failures).toString()} warn={usage.failures > 0} />
           </div>
