@@ -1,0 +1,248 @@
+openapi: 3.0.3
+info:
+  title: MeetingLoop AI Service
+  version: 1.0.0
+  description: |
+    Two LLM chains over MeetingLoop data. Both call the monolith with the caller's JWT.
+    Chain 1 turns meeting notes into proposed action items. Chain 2 prepares a user for a
+    meeting with read-only tools and may propose a new time, which the user must confirm.
+    Without LLM settings, or with AI_MODE=mock, both chains run in mock mode and the
+    response says "mode": "mock".
+servers:
+  - url: http://localhost:3040
+tags:
+  - name: AI
+  - name: Health
+security:
+  - BearerAuth: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      security: []
+      summary: Service health and current mode
+      responses:
+        '200':
+          description: Service is running.
+          content:
+            application/json:
+              example: { status: ok, mode: live }
+  /chains/action-items:
+    post:
+      tags: [AI]
+      summary: Chain 1, meeting notes to proposed action items
+      description: |
+        Reads the meeting's participants, asks the LLM for items, and rejects any item whose
+        owner is not a participant, whose evidence quote is not in the notes word for word, or
+        whose due date is not ISO 8601. With save true (default) the remaining items are created
+        through the monolith with origin ai and status proposed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [meeting_id, notes]
+              properties:
+                meeting_id: { type: integer, minimum: 1 }
+                notes: { type: string, minLength: 1, maxLength: 20000 }
+                save: { type: boolean, default: true }
+            example:
+              meeting_id: 11
+              notes: Daniel will send the roadmap summary after the call. Marcus will book the design review by 2026-12-11.
+      responses:
+        '201':
+          description: Items were checked and the valid ones saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      mode: { $ref: '#/components/schemas/Mode' }
+                      meeting_id: { type: integer }
+                      saved: { type: boolean }
+                      created:
+                        type: array
+                        items: { $ref: '#/components/schemas/CreatedActionItem' }
+                      rejected:
+                        type: array
+                        items: { $ref: '#/components/schemas/Rejected' }
+        '200':
+          description: With save false, the checked items are returned in proposed and nothing is saved.
+        '400': { $ref: '#/components/responses/InvalidJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/MeetingNotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '502': { $ref: '#/components/responses/MonolithUnavailable' }
+        '503': { $ref: '#/components/responses/LlmUnavailable' }
+  /chains/meeting-prep:
+    post:
+      tags: [AI]
+      summary: Chain 2, meeting preparation assistant
+      description: |
+        The LLM calls read-only tools (get_meeting, get_readiness, get_dependencies,
+        list_action_items, check_slot) for up to six rounds and answers in JSON. Blockers must
+        match the meeting's real readiness prerequisites. A proposed time must be valid, in the
+        future and free for all participants. The service never changes the meeting: the client
+        applies the proposal only after the user confirms, using confirm_with.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [meeting_id]
+              properties:
+                meeting_id: { type: integer, minimum: 1 }
+                question: { type: string, minLength: 1, maxLength: 1000, default: "Prepare me for this meeting." }
+            example: { meeting_id: 15, question: "Is this meeting ready to go ahead?" }
+      responses:
+        '200':
+          description: Briefing, optional reschedule proposal, the tool calls made, and anything rejected.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      mode: { $ref: '#/components/schemas/Mode' }
+                      meeting_id: { type: integer }
+                      briefing:
+                        type: object
+                        properties:
+                          summary: { type: string }
+                          blockers:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                title: { type: string }
+                                reason: { type: string, nullable: true }
+                          suggested_actions:
+                            type: array
+                            items: { type: string }
+                      reschedule_proposal:
+                        nullable: true
+                        allOf: [{ $ref: '#/components/schemas/RescheduleProposal' }]
+                      tool_calls:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name: { type: string }
+                            arguments: { type: object }
+                      rejected:
+                        type: array
+                        items: { $ref: '#/components/schemas/Rejected' }
+        '400': { $ref: '#/components/responses/InvalidJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/MeetingNotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '502': { $ref: '#/components/responses/MonolithUnavailable' }
+        '503': { $ref: '#/components/responses/LlmUnavailable' }
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Mode:
+      type: string
+      enum: [live, mock]
+    CreatedActionItem:
+      type: object
+      properties:
+        action_item_id: { type: integer }
+        description: { type: string }
+        owner_id: { type: integer, nullable: true }
+        due_date: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [proposed] }
+        evidence_quote: { type: string }
+    Rejected:
+      type: object
+      properties:
+        item: {}
+        reason:
+          type: string
+          enum:
+            - ITEMS_NOT_ARRAY
+            - NOT_AN_OBJECT
+            - MISSING_DESCRIPTION
+            - OWNER_NOT_PARTICIPANT
+            - MISSING_QUOTE
+            - QUOTE_NOT_IN_NOTES
+            - INVALID_DUE_DATE
+            - BLOCKER_NOT_IN_READINESS
+            - INVALID_TIME
+            - TIME_IN_PAST
+            - SLOT_CONFLICT
+    RescheduleProposal:
+      type: object
+      properties:
+        start_time: { type: string, format: date-time }
+        end_time: { type: string, format: date-time }
+        reason: { type: string, nullable: true }
+        requires_confirmation: { type: boolean, enum: [true] }
+        confirm_with:
+          type: object
+          description: The monolith call the client makes after the user confirms.
+          properties:
+            method: { type: string, enum: [PUT] }
+            path: { type: string, example: /api/meetings/15 }
+            body:
+              type: object
+              properties:
+                start_time: { type: string, format: date-time }
+                end_time: { type: string, format: date-time }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+  responses:
+    InvalidJson:
+      description: Request body is not valid JSON.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: INVALID_JSON, message: Request body is not valid JSON } }
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: UNAUTHORIZED, message: A valid bearer token is required } }
+    MeetingNotFound:
+      description: The meeting does not exist (passed through from the monolith).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: MEETING_NOT_FOUND, message: Meeting with id 999 was not found } }
+    ValidationError:
+      description: Invalid request body.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: VALIDATION_ERROR, message: meeting_id must be a positive integer, details: { field: meeting_id } } }
+    MonolithUnavailable:
+      description: The monolith could not be reached.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: MONOLITH_UNAVAILABLE, message: Could not reach the MeetingLoop API } }
+    LlmUnavailable:
+      description: The LLM failed after one retry, or did not finish with valid JSON. Nothing was saved.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: LLM_UNAVAILABLE, message: "The language model did not respond with valid output; nothing was saved" } }
