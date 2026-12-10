@@ -1,0 +1,43 @@
+MeetingLoop Calendar Service Cloud Run Deployment
+
+Cloud Run Service URL:
+https://calendar-service-rjumd6m6ja-uw.a.run.app
+
+Health Endpoint:
+https://calendar-service-rjumd6m6ja-uw.a.run.app/health
+
+Health Check Result:
+{"status":"ok"}
+
+Deployment Summary:
+- Created Google Cloud SQL PostgreSQL instance named meetingloop-db
+- Created meetingloop database
+- Configured postgres user and password
+- Created Secret Manager secret db-password
+- Loaded schema.sql and migrations
+- Loaded seed data
+- Created Artifact Registry repository
+- Built container image with Cloud Build
+- Deployed container to Cloud Run
+- Verified Cloud Run health endpoint
+
+Database Verification:
+- users: 10 rows
+- meetings: 15 rows
+- calendar_events: 15 rows
+
+Important Notes:
+- Google Calendar integration remains disabled because google-client-id, google-client-secret, and google-refresh-token secrets were not configured.
+- Core Calendar Service deployment is functional.
+- Cloud Run health endpoint returns status ok.
+
+Deployment Steps:
+1. Cloud SQL instance creation: Created the Google Cloud SQL PostgreSQL instance named meetingloop-db.
+2. Database creation: Created the meetingloop database and configured the postgres user and password.
+3. Secret Manager configuration: Created the db-password secret and configured it for Cloud Run database access.
+4. Schema and migration loading: Loaded schema.sql and the project database migrations into meetingloop.
+5. Seed data loading: Loaded the project seed data and verified the expected user, meeting, and calendar event counts.
+6. Artifact Registry setup: Created the Artifact Registry repository for the calendar-service image.
+7. Cloud Build image build: Built and published the Calendar Service container image with Cloud Build.
+8. Cloud Run deployment: Deployed the calendar-service container to Cloud Run in us-west1 with its database configuration.
+9. Health endpoint verification: Requested the Cloud Run /health endpoint and confirmed it returned {"status":"ok"}.
