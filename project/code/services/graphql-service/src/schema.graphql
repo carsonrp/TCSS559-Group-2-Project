@@ -26,8 +26,9 @@
 #   error) instead of the whole meeting.
 #
 # Not modeled on purpose
-# - Writes: meeting changes run transactional dependency rules in the Monolith.
-#   Mutations, if added, should be thin wrappers over REST (sketch at the end).
+# - Meeting writes: meeting changes run transactional dependency rules in the
+#   Monolith, so they stay REST only. The action item mutations at the end are
+#   thin wrappers over REST, so validation stays in the Monolith.
 # - Live updates: the Insights page uses the SSE stream (/api/insights/stream);
 #   GraphQL subscriptions would duplicate it.
 # - Notifications: notification_records has no meeting_id and no read endpoint.
@@ -505,16 +506,47 @@ type OutsideHoursEntry {
 }
 
 # -----------------------------------------------------------------------------
-# Mutations: not part of this schema (sketch for discussion)
+# Mutations
 # -----------------------------------------------------------------------------
-# If writes move to GraphQL, each should be a thin wrapper that calls the
-# existing REST endpoint and returns the updated object, so dependency
-# enforcement and validation stay in the Monolith:
-#
-# type Mutation {
-#   createMeeting(input: CreateMeetingInput!): Meeting!                  # POST /api/meetings
-#   updateMeeting(id: Int!, input: UpdateMeetingInput!): Meeting!        # PUT /api/meetings/{id}
-#   addAttendee(meeting_id: Int!, user_id: Int!, required: Boolean = true): Meeting!   # POST /api/meetings/{id}/attendees
-#   createActionItem(meeting_id: Int!, input: CreateActionItemInput!): ActionItem!     # POST /api/meetings/{id}/action-items
-#   updateActionItem(id: Int!, input: UpdateActionItemInput!): ActionItem!             # PATCH /api/action-items/{id}
-# }
+# Each mutation is a thin wrapper over an existing REST endpoint and returns the
+# saved object, so the Monolith keeps all validation (the owner must attend the
+# meeting, allowed status changes). The caller needs a valid JWT with a role in
+# MUTATION_ROLES (default admin, user); otherwise UNAUTHENTICATED or FORBIDDEN.
+
+"Fields for a new action item."
+input CreateActionItemInput {
+  "What needs to be done."
+  description: String!
+  "Who does it. Must be an attendee or the organizer of the meeting."
+  owner_id: Int
+  "When it is due, if known."
+  due_date: DateTime
+  "manual (default) or ai. AI items are saved as proposed and need evidence_quote."
+  origin: ActionItemOrigin
+  "For AI items: the line from the notes the item came from."
+  evidence_quote: String
+}
+
+"Fields to change on an action item. Leave a field out to keep its value."
+input UpdateActionItemInput {
+  "New status. The Monolith allows proposed to open or rejected, and open to done or dropped."
+  status: ActionItemStatus
+  "New owner. Must be an attendee or the organizer of the meeting."
+  owner_id: Int
+  "New due date."
+  due_date: DateTime
+}
+
+type Mutation {
+  """
+  Creates an action item on a meeting.
+  Source: POST /api/meetings/{meeting_id}/action-items
+  """
+  createActionItem(meeting_id: Int!, input: CreateActionItemInput!): ActionItem!
+
+  """
+  Updates an action item's status, owner or due date.
+  Source: PATCH /api/action-items/{id}
+  """
+  updateActionItem(id: Int!, input: UpdateActionItemInput!): ActionItem!
+}

@@ -1,7 +1,25 @@
 import express from 'express';
-import { graphql } from 'graphql';
+import { execute, GraphQLError, parse, specifiedRules, validate } from 'graphql';
 import { createContext, schema } from './schema.js';
 import { counter, installMetrics } from './metrics.js';
+import { depthLimit } from './depthLimit.js';
+
+// Deepest nesting a query may use (MAX_QUERY_DEPTH). MeetingDetails needs 4.
+const MAX_DEPTH = Number(process.env.MAX_QUERY_DEPTH) || 7;
+const validationRules = [...specifiedRules, depthLimit(MAX_DEPTH)];
+
+/** Parse, validate (with the depth limit), then execute. */
+async function runGraphQL({ source, contextValue, variableValues, operationName }) {
+  let document;
+  try {
+    document = parse(source);
+  } catch (error) {
+    return { errors: [error instanceof GraphQLError ? error : new GraphQLError(error.message)] };
+  }
+  const errors = validate(schema, document, validationRules);
+  if (errors.length) return { errors };
+  return execute({ schema, document, contextValue, variableValues, operationName });
+}
 
 // Every GraphQL request hits POST /graphql, so operations are counted by name.
 // Names come from clients: keep them short and cap how many are tracked.
@@ -45,8 +63,7 @@ app.post('/graphql', async (req, res, next) => {
     if (typeof req.body?.query !== 'string') {
       return res.status(400).json({ errors: [{ message: 'query must be a string' }] });
     }
-    const result = await graphql({
-      schema,
+    const result = await runGraphQL({
       source: req.body.query,
       contextValue: createContext(req.get('authorization')),
       variableValues: req.body.variables,

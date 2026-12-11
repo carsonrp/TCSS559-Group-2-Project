@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { buildSchema, GraphQLError, Kind } from 'graphql';
+import { verifyJwt } from './auth.js';
 
 // Loads schema.graphql and attaches the resolvers.
 //
@@ -17,10 +18,14 @@ function monolithUrl() {
   return process.env.MONOLITH_URL || 'http://localhost:3000';
 }
 
-/** GET a Monolith path and return the whole JSON body; errors keep the HTTP status. */
-async function rest(ctx, path) {
+/** Call a Monolith path and return the whole JSON body; errors keep the HTTP status. */
+async function rest(ctx, path, { method = 'GET', payload } = {}) {
+  const headers = ctx.authorization ? { authorization: ctx.authorization } : {};
+  if (payload !== undefined) headers['content-type'] = 'application/json';
   const response = await fetch(new URL(path, monolithUrl()), {
-    headers: ctx.authorization ? { authorization: ctx.authorization } : {},
+    method,
+    headers,
+    body: payload === undefined ? undefined : JSON.stringify(payload),
     signal: AbortSignal.timeout(5000),
   });
   const body = await response.json().catch(() => null);
@@ -88,7 +93,52 @@ function attendeeUser(a) {
 
 // ---- Resolvers --------------------------------------------------------------
 
+// ---- Mutations: role check ---------------------------------------------------
+
+/** Roles allowed to run mutations (MUTATION_ROLES, comma separated). */
+function mutationRoles() {
+  return (process.env.MUTATION_ROLES || 'admin,user').split(',').map((r) => r.trim()).filter(Boolean);
+}
+
+/** The caller must have a valid JWT whose role may write; the Monolith checks again. */
+function requireWriter(ctx) {
+  if (!ctx.user) {
+    throw new GraphQLError('Sign in with a valid token to run mutations', {
+      extensions: { code: 'UNAUTHENTICATED', status: 401 },
+    });
+  }
+  const allowed = mutationRoles();
+  if (!allowed.includes(ctx.user.role)) {
+    throw new GraphQLError(`Role '${ctx.user.role}' may not run mutations`, {
+      extensions: { code: 'FORBIDDEN', status: 403, details: { allowed_roles: allowed } },
+    });
+  }
+}
+
+/** Copies only the keys the caller set, so PATCH leaves the rest unchanged. */
+function defined(input) {
+  return Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
+}
+
 const resolvers = {
+  Mutation: {
+    async createActionItem(_p, { meeting_id, input }, ctx) {
+      requireWriter(ctx);
+      const body = await rest(ctx, `/api/meetings/${meeting_id}/action-items`, { method: 'POST', payload: defined(input) });
+      return body.data;
+    },
+
+    async updateActionItem(_p, { id, input }, ctx) {
+      requireWriter(ctx);
+      const changes = defined(input);
+      if (Object.keys(changes).length === 0) {
+        throw new GraphQLError('Give at least one field to change', { extensions: { code: 'BAD_USER_INPUT', status: 400 } });
+      }
+      const body = await rest(ctx, `/api/action-items/${id}`, { method: 'PATCH', payload: changes });
+      return body.data;
+    },
+  },
+
   Query: {
     health: () => 'ok',
     me: notImplemented('Query.me', 'GET /api/auth/me'),
@@ -235,7 +285,9 @@ for (const [typeName, fieldResolvers] of Object.entries(resolvers)) {
   }
 }
 
-/** Per-request context: the caller's Authorization header and a REST cache. */
+/** Per-request context: the caller's Authorization header, verified claims and a REST cache. */
 export function createContext(authorization) {
-  return { authorization, cache: new Map() };
+  const claims = verifyJwt(authorization, process.env.JWT_SECRET);
+  const user = claims ? { id: Number(claims.sub ?? claims.id), role: claims.role ?? 'user' } : null;
+  return { authorization, user, cache: new Map() };
 }

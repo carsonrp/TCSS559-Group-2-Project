@@ -157,6 +157,8 @@ services:
       PORT: 3030
       NODE_ENV: production
       MONOLITH_URL: http://monolith:3000
+      # Same secret as the Monolith, so the GraphQL context can verify the JWT.
+      JWT_SECRET: ${JWT_SECRET:-meetingloop-local-jwt-secret-change-me}
     depends_on:
       monolith:
         condition: service_healthy
