@@ -34,6 +34,14 @@ With `"save": false` it returns the checked items without saving them. Returns 2
 
 Returns 200 with `{ data: { mode, meeting_id, briefing, reschedule_proposal, tool_calls, rejected } }`.
 
+## Frontend
+
+The meeting details panel uses both chains (`frontend/src/AI/`, `frontend/src/api/ai.ts`).
+In Docker, nginx proxies `/ai/` to this service with a 120 s timeout.
+The frontend runs chain 1 with `"save": false`, then saves the items the user selects
+through the monolith. It applies a `reschedule_proposal` only after the user confirms,
+by sending its times to `PUT /api/meetings/:id`.
+
 ## Errors
 
 401 without a token; 422 for a bad body; 404 for an unknown meeting; 502 `MONOLITH_UNAVAILABLE`; 503 `LLM_UNAVAILABLE` when the LLM fails twice or does not finish with valid JSON (nothing is saved).

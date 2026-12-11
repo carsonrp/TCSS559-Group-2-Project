@@ -224,6 +224,32 @@ services:
     ports:
       - "${GRAFANA_PORT:-3100}:3000"
 
+  # ---- api-docs: Swagger UI for the OpenAPI specs in code/docs ----
+  # http://localhost:8081 (API_DOCS_PORT). Pick a spec from the dropdown at the
+  # top. "Try it out" calls the services directly from the browser; use
+  # Authorize with a token from POST /api/auth/login for the JWT-protected APIs.
+  api-docs:
+    image: swaggerapi/swagger-ui:v5.36.0
+    environment:
+      URLS: >-
+        [
+        {"name": "Meeting management", "url": "docs/meeting-management.openapi.yaml"},
+        {"name": "Action items and dependencies", "url": "docs/action-items-dependencies.openapi.yaml"},
+        {"name": "Dependency enforcement", "url": "docs/dependency-enforcement-openapi.yaml"},
+        {"name": "Meeting insights", "url": "docs/meeting-insights.openapi.yaml"},
+        {"name": "Calendar service", "url": "docs/calendar-service-openapi.yaml"},
+        {"name": "Notification service", "url": "docs/notification-service-openapi.yaml"},
+        {"name": "AI service", "url": "docs/ai-service.openapi.yaml"},
+        {"name": "GraphQL service", "url": "docs/phase3-services.openapi.yaml"}
+        ]
+      URLS_PRIMARY_NAME: Meeting management
+      # Keep the Authorize token across page reloads (browser storage only).
+      PERSIST_AUTHORIZATION: "true"
+    volumes:
+      - ./code/docs:/usr/share/nginx/html/docs:ro
+    ports:
+      - "${API_DOCS_PORT:-8081}:8080"
+
   frontend:
     build:
       context: ./frontend
@@ -232,6 +258,9 @@ services:
       monolith:
         condition: service_healthy
       graphql-service:
+        condition: service_healthy
+      # nginx resolves every proxied host at startup, including /ai/.
+      ai-service:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-8080}:80"

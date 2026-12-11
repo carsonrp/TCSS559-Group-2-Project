@@ -17,6 +17,7 @@ project/
 │       ├── insights-service/         Meeting statistics (read-only)
 │       ├── graphql-service/          GraphQL API for meetings and insights
 │       ├── ops-service/              Service analytics (Prometheus + Grafana config)
+│       ├── mcp-server/               MCP server for AI apps (stdio, read-only tools)
 │       └── ai-service/               AI chains (notes to action items, meeting preparation)
 ├── data/            database schema, migrations, and sample data
 ├── tests/           Postman collections
@@ -37,11 +38,20 @@ Backend modules (`code/src/modules/`):
 | Calendar Service | `services/calendar-service/` | Local event CRUD, Google Calendar synchronization, and common-availability slots |
 | GraphQL Service | `services/graphql-service/` | Authenticated read API over the REST services; schema in `src/schema.graphql` (meetings and their relations, users, availability, action items, insights) |
 | ops-service | `services/ops-service/` | Service analytics: Prometheus collects every service's `/metrics`; Grafana dashboard and the frontend Ops tab (`/api/ops`) |
+| MCP server | `services/mcp-server/` | Lets MCP clients (AI apps, IDE assistants) read meetings, readiness, dependencies and action items, check slots, and run the AI chains; runs locally over stdio, read-only |
 | AI Service | `services/ai-service/` | Two LLM chains over MeetingLoop data, with mock mode (see `services/ai-service/README.md`) |
 
 The APIs are documented as OpenAPI 3.0 files in `code/docs/`: `meeting-management.openapi.yaml`, `meeting-insights.openapi.yaml`, `action-items-dependencies.openapi.yaml`, `calendar-service-openapi.yaml`, `dependency-enforcement-openapi.yaml`, and `notification-service-openapi.yaml`.
 
 The GraphQL and AI APIs are also described in `code/docs/phase3-services.openapi.yaml`.
+
+With Docker Compose running, all of these specs are browsable in Swagger UI at
+http://localhost:8081 (the `api-docs` service; port `API_DOCS_PORT`). Choose a
+spec from the dropdown at the top. To try requests, sign in with
+`POST /api/auth/login` (Meeting management), copy the `token`, and paste it
+into **Authorize**. "Try it out" calls the services from the browser, so it
+works for the Monolith, GraphQL and AI APIs, which allow cross-origin requests;
+the Calendar and Notification services do not, so call those with curl.
 
 ## Prerequisites
 
@@ -190,7 +200,7 @@ docker compose up --build
 
 The stack exposes the Monolith at `:3000`, Calendar at `:3010`, Notification
 at `:3020`, GraphQL at `:3030`, AI at `:3040`, Insights at `:3050`,
-Prometheus at `:9090`, Grafana at `:3100`, and the
+Prometheus at `:9090`, Grafana at `:3100`, API docs (Swagger UI) at `:8081`, and the
 React frontend at `:8080` (override with `FRONTEND_PORT`).
 
 The `frontend` container is a two-stage build (`frontend/Dockerfile`): Node
@@ -268,6 +278,8 @@ Completed:
 - Google Calendar retries, local event persistence, and failed-sync fallback.
 - Standalone SMTP/mock Notification Service with persisted delivery records.
 - GraphQL Service for meeting and Meeting Insights reads (used by the frontend, with a GraphiQL tab), configurable LLM adapter, and health endpoints for every service.
+- MCP server (`services/mcp-server`): MeetingLoop's read-only tools and AI chains for MCP clients.
+- AI features in the meeting details panel: an AI briefing with a confirmed reschedule, and meeting notes to proposed action items (AI Service).
 - ops-service: `/metrics` on every service, Prometheus, a Grafana dashboard, and an Ops tab in the frontend.
 - PostgreSQL schema, migrations, sample data, tests, OpenAPI specifications, and root Compose deployment.
 

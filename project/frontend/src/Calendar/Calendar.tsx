@@ -1,8 +1,10 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { UIEvent } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import type {
   CalendarRef,
   DateSelectInfo,
+  DatesSetInfo,
   EventClickInfo,
   EventInput,
   EventSourceFuncInfo,
@@ -23,6 +25,7 @@ import { API_BASE_LABEL, fetchMeetings, MeetingSummary } from '../api/meetings';
 import { statusColor, statusLabel, STATUS_COLORS } from './status';
 import MeetingDetails from './MeetingDetails';
 import CreateMeetingDialog from './CreateMeetingDialog';
+import { DEFAULT_SCROLL_TIME, DEFAULT_VIEW, readPosition, savePosition, scrollTimeFrom } from './viewState';
 
 function toEvent(meeting: MeetingSummary): EventInput {
   return {
@@ -42,6 +45,27 @@ export default function Calendar() {
   const [error, setError] = useState<string | null>(null);
   const [selectedMeetingId, setSelectedMeetingId] = useState<number | null>(null);
   const [newRange, setNewRange] = useState<{ start: Date; end: Date } | null>(null);
+  // Where the calendar was before a reload or a tab switch. Read once: the
+  // initial* options only apply when the calendar first renders.
+  const [startPosition] = useState(readPosition);
+
+  // Remember the view and date whenever they change (navigation, view buttons).
+  const handleDatesSet = useCallback((info: DatesSetInfo) => {
+    savePosition({ view: info.view.type, date: info.view.currentStart.toISOString() });
+  }, []);
+
+  // Remember how far the time grid is scrolled, as a time of day. Scroll
+  // events are frequent, so the write waits until scrolling pauses.
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const view = calendarRef.current?.getApi().view.type ?? '';
+    if (!view.startsWith('timeGrid') || target.scrollHeight <= target.clientHeight) return;
+    const { scrollTop, scrollHeight } = target;
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => savePosition({ scrollTime: scrollTimeFrom(scrollTop, scrollHeight) }), 200);
+  }, []);
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
 
   // FullCalendar calls this whenever the visible date range changes.
   const loadEvents = useCallback(async (info: EventSourceFuncInfo): Promise<EventInput[]> => {
@@ -105,11 +129,13 @@ export default function Calendar() {
 
       {error && <div className="calendar-error">{error}</div>}
 
-      <div className="calendar-shell">
+      <div className="calendar-shell" onScrollCapture={handleScroll}>
         <FullCalendar
           ref={calendarRef}
           plugins={[themePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-          initialView="timeGridWeek"
+          initialView={startPosition?.view ?? DEFAULT_VIEW}
+          initialDate={startPosition?.date}
+          datesSet={handleDatesSet}
           headerToolbar={{
             start: 'prev,next today',
             center: 'title',
@@ -123,7 +149,9 @@ export default function Calendar() {
           dayMaxEvents
           selectable
           selectMirror
-          scrollTime="07:00:00"
+          scrollTime={startPosition?.scrollTime ?? DEFAULT_SCROLL_TIME}
+          // Keep the scroll position when moving between weeks or days.
+          scrollTimeReset={false}
           businessHours={{ daysOfWeek: [1, 2, 3, 4, 5], startTime: '09:00', endTime: '17:00' }}
           events={loadEvents}
           eventClick={handleEventClick}
@@ -132,7 +160,11 @@ export default function Calendar() {
       </div>
 
       {selectedMeetingId !== null && (
-        <MeetingDetails meetingId={selectedMeetingId} onClose={() => setSelectedMeetingId(null)} />
+        <MeetingDetails
+          meetingId={selectedMeetingId}
+          onClose={() => setSelectedMeetingId(null)}
+          onChanged={() => calendarRef.current?.getApi().refetchEvents()}
+        />
       )}
 
       {newRange && (

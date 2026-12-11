@@ -192,6 +192,62 @@ export function createMeeting(payload: CreateMeetingPayload) {
   });
 }
 
+/** PUT /api/meetings/{id}. The Monolith applies its schedule, conflict and dependency rules. */
+export function updateMeeting(id: number, changes: Partial<Pick<MeetingDetail, 'title' | 'description' | 'start_time' | 'end_time' | 'status'>>) {
+  return request<MeetingDetail>(`/api/meetings/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(changes),
+  });
+}
+
+// ---- Action items ----
+
+export type ActionItemStatus = 'proposed' | 'open' | 'done' | 'dropped' | 'rejected';
+
+export interface ActionItem {
+  id: number;
+  source_meeting_id: number;
+  owner_id: number | null;
+  description: string;
+  due_date: string | null;
+  status: ActionItemStatus;
+  origin: 'manual' | 'ai';
+  evidence_quote: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Status changes the Monolith allows (actionItemService TRANSITIONS). */
+export const ACTION_ITEM_TRANSITIONS: Record<ActionItemStatus, ActionItemStatus[]> = {
+  proposed: ['open', 'rejected'],
+  open: ['done', 'dropped'],
+  done: ['open'],
+  dropped: [],
+  rejected: [],
+};
+
+export function fetchActionItems(meetingId: number) {
+  return request<ActionItem[]>(`/api/action-items?meeting_id=${meetingId}`);
+}
+
+/** POST /api/meetings/{id}/action-items. With origin "ai" the item starts as proposed. */
+export function createActionItem(
+  meetingId: number,
+  item: { description: string; owner_id: number | null; due_date: string | null; evidence_quote?: string | null; origin?: 'manual' | 'ai' }
+) {
+  return request<ActionItem>(`/api/meetings/${meetingId}/action-items`, {
+    method: 'POST',
+    body: JSON.stringify(item),
+  });
+}
+
+export function updateActionItemStatus(id: number, status: ActionItemStatus) {
+  return request<ActionItem>(`/api/action-items/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
 export function fetchUsers() {
   return request<Person[]>('/api/users');
 }

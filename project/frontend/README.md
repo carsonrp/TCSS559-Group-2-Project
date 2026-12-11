@@ -38,6 +38,30 @@ closes all tabs and reopens them. Templates live in `templates()` in
 `public/graphiql.html`; bump `STORAGE_VERSION` there when you change them so
 existing browsers pick up the new set.
 
+## AI features (meeting details panel)
+
+Every signed-in user sees two sections in a meeting's details panel. Both call
+the AI Service (`src/api/ai.ts`; `/ai` through nginx in Docker,
+`REACT_APP_AI_URL` in development) with the user's JWT, and both only propose:
+
+- **AI briefing**: **Prepare me** (optionally with a question) runs the
+  meeting-prep chain and shows a summary, blockers and suggested actions. If it
+  suggests a new time, **Apply new time…** asks for confirmation, then sends
+  `PUT /api/meetings/{id}` to the Monolith, which applies its schedule and
+  dependency rules. The calendar then refreshes.
+- **Action items**: the meeting's action items, with the status changes the
+  Monolith allows (Confirm or Reject for AI proposals, Mark done or Drop, Reopen).
+  **From meeting notes** runs the action-item chain without saving, lists the
+  checked suggestions (and why any were left out), and **Save … as proposed**
+  posts the selected ones to `POST /api/meetings/{id}/action-items` with
+  `origin: "ai"`. The chain is not run again, so what is saved is what was
+  reviewed.
+
+Runs can take up to a minute with a live model and can be cancelled. Results
+show **Mock mode** when the AI Service has no LLM configured. A collapsed
+**Details** section lists the run's steps and request id (it matches the AI
+Service's log lines).
+
 ## Running in Docker
 
 `docker compose up --build` from the `project` folder builds this folder's

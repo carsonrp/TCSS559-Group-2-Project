@@ -1,18 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { fetchMeeting, MeetingDetail } from '../api/meetings';
 import { statusColor, statusLabel } from './status';
 import MeetingInsightsSection from '../Insights/MeetingInsightsSection';
 import { isAdmin, useSession } from '../api/auth';
+import AiBriefingSection from '../AI/AiBriefingSection';
+import ActionItemsSection from '../AI/ActionItemsSection';
 
 interface Props {
   meetingId: number;
   onClose: () => void;
+  /** The meeting changed (for example moved by the AI briefing): refresh the calendar. */
+  onChanged?: () => void;
 }
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-export default function MeetingDetails({ meetingId, onClose }: Props) {
+export default function MeetingDetails({ meetingId, onClose, onChanged }: Props) {
   // Meeting Insights are admin-only.
   const admin = isAdmin(useSession());
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
@@ -29,6 +33,15 @@ export default function MeetingDetails({ meetingId, onClose }: Props) {
       active = false;
     };
   }, [meetingId]);
+
+  // After a reschedule: reload this meeting and let the calendar refetch
+  // (dependency rules may have moved other meetings too).
+  const handleRescheduled = useCallback(() => {
+    fetchMeeting(meetingId)
+      .then(setMeeting)
+      .catch((err) => setError((err as Error).message));
+    onChanged?.();
+  }, [meetingId, onChanged]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -73,6 +86,9 @@ export default function MeetingDetails({ meetingId, onClose }: Props) {
             </ul>
 
             {admin && <MeetingInsightsSection meetingId={meeting.id} />}
+
+            <AiBriefingSection meeting={meeting} onRescheduled={handleRescheduled} />
+            <ActionItemsSection meeting={meeting} />
           </>
         )}
       </aside>

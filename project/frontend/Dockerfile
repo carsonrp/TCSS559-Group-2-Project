@@ -15,6 +15,9 @@ ENV REACT_APP_API_URL=$REACT_APP_API_URL
 # Meeting Insights are read through the GraphQL Service, proxied by nginx.
 ARG REACT_APP_GRAPHQL_URL=/graphql
 ENV REACT_APP_GRAPHQL_URL=$REACT_APP_GRAPHQL_URL
+# AI features call the AI Service through nginx at /ai.
+ARG REACT_APP_AI_URL=/ai
+ENV REACT_APP_AI_URL=$REACT_APP_AI_URL
 RUN npm run build
 
 # Stage 2: serve the static build with nginx.
