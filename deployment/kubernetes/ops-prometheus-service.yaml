@@ -1,0 +1,19 @@
+# ClusterIP only: Prometheus has no address outside the cluster. The name
+# matches Docker Compose, so the Monolith (OPS_PROMETHEUS_URL) and the Grafana
+# data source use http://ops-prometheus:9090 in both.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-prometheus
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-prometheus
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ops-prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http

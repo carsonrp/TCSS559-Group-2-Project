@@ -1,0 +1,19 @@
+# Exposed outside the cluster like the frontend. On Docker Desktop a
+# LoadBalancer is reachable at http://localhost:3100, the address the
+# frontend's Ops tab links to (REACT_APP_GRAFANA_URL).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-grafana
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-grafana
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: ops-grafana
+  ports:
+    - name: http
+      port: 3100
+      targetPort: http

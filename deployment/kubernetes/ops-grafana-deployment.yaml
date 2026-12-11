@@ -1,0 +1,113 @@
+# ops-service: Grafana shows the "MeetingLoop services" dashboard from
+# Prometheus. Anyone can view dashboards (local development, as in Compose);
+# editing needs the admin login (user "admin", password GRAFANA_ADMIN_PASSWORD
+# in meetingloop-secrets).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ops-grafana-data
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-grafana
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-grafana
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-grafana
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  replicas: 1
+  # One pod at a time: the data volume is ReadWriteOnce.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ops-grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ops-grafana
+        app.kubernetes.io/part-of: meetingloop
+    spec:
+      securityContext:
+        # The image runs as user 472 ("grafana").
+        runAsUser: 472
+        runAsNonRoot: true
+        fsGroup: 472
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.4.0
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              value: admin
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: meetingloop-secrets
+                  key: GRAFANA_ADMIN_PASSWORD
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: /etc/grafana/dashboards/meetingloop.json
+          volumeMounts:
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning
+              readOnly: true
+            - name: dashboards
+              mountPath: /etc/grafana/dashboards
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/grafana
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        # Grafana reads provisioning/datasources/ and provisioning/dashboards/.
+        - name: provisioning
+          configMap:
+            name: ops-grafana-provisioning
+            items:
+              - key: datasources.yml
+                path: datasources/prometheus.yml
+              - key: dashboards.yml
+                path: dashboards/dashboards.yml
+        - name: dashboards
+          configMap:
+            name: ops-grafana-dashboards
+        - name: data
+          persistentVolumeClaim:
+            claimName: ops-grafana-data

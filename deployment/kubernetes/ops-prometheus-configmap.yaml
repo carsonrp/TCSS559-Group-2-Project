@@ -1,0 +1,43 @@
+# Generated from project/code/services/ops-service/prometheus/prometheus.yml.
+# Regenerate after changing that file (see docs/deployment.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ops-prometheus-config
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-prometheus
+    app.kubernetes.io/part-of: meetingloop
+data:
+  prometheus.yml: |
+    # ops-service: Prometheus collects GET /metrics from every MeetingLoop service
+    # over the Compose network (Docker Compose) or through the cluster Services
+    # (Kubernetes); both use the same service names and ports. The job name becomes the `job` label, which the
+    # Grafana dashboard and the frontend Ops tab group by.
+    global:
+      scrape_interval: 15s
+      scrape_timeout: 5s
+      evaluation_interval: 15s
+
+    scrape_configs:
+      - job_name: monolith
+        static_configs:
+          - targets: ["monolith:3000"]
+      - job_name: calendar-service
+        static_configs:
+          - targets: ["calendar-service:3010"]
+      - job_name: notification-service
+        static_configs:
+          - targets: ["notification-service:3020"]
+      - job_name: graphql-service
+        static_configs:
+          - targets: ["graphql-service:3030"]
+      - job_name: ai-service
+        static_configs:
+          - targets: ["ai-service:3040"]
+      - job_name: insights-service
+        static_configs:
+          - targets: ["insights-service:3050"]
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]

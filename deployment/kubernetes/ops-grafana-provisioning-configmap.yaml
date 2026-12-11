@@ -1,0 +1,33 @@
+# Generated from project/code/services/ops-service/grafana/provisioning.
+# Regenerate after changing those files (see docs/deployment.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ops-grafana-provisioning
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-grafana
+    app.kubernetes.io/part-of: meetingloop
+data:
+  datasources.yml: |
+    apiVersion: 1
+
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://ops-prometheus:9090
+        isDefault: true
+        editable: false
+  dashboards.yml: |
+    apiVersion: 1
+
+    providers:
+      - name: MeetingLoop
+        folder: MeetingLoop
+        type: file
+        disableDeletion: true
+        allowUiUpdates: true
+        options:
+          path: /etc/grafana/dashboards

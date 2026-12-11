@@ -14,5 +14,7 @@ data:
   NOTIFICATION_SERVICE_URL: http://notification-service:3020
   MONOLITH_URL: http://monolith:3000
   INSIGHTS_SERVICE_URL: http://insights-service:3050
+  # Prometheus (ops-service) behind the Monolith's admin-only /api/ops.
+  OPS_PROMETHEUS_URL: http://ops-prometheus:9090
   NOTIFICATION_MOCK_MODE: "true"
   GOOGLE_CALENDAR_ID: primary

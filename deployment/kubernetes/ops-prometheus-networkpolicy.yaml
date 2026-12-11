@@ -1,0 +1,32 @@
+# The Kubernetes version of the Compose "ops" internal network: only the
+# Monolith (which serves /api/ops to admins) and Grafana may connect to
+# Prometheus. Prometheus itself may still connect out to scrape /metrics.
+# NetworkPolicy is enforced only when the cluster's network plugin supports it
+# (Calico, Cilium, GKE Dataplane V2). Docker Desktop's built-in cluster does
+# not enforce it, so there the ClusterIP Service is what keeps Prometheus
+# private.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ops-prometheus-ingress
+  namespace: meetingloop
+  labels:
+    app.kubernetes.io/name: ops-prometheus
+    app.kubernetes.io/part-of: meetingloop
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ops-prometheus
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: monolith
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ops-grafana
+      ports:
+        - protocol: TCP
+          port: 9090

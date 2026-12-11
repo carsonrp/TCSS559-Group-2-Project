@@ -47,11 +47,11 @@ kubectl apply -f deployment/kubernetes/
 kubectl get pods -n meetingloop
 ```
 
-The Secret is optional: without it the AI service runs in mock mode. All eight
-pods (PostgreSQL, monolith, Calendar, Notification, Insights, GraphQL, AI and
-frontend) should reach `Running`. The frontend Service is the only one exposed
-outside the cluster: open http://localhost:8080 and sign in as
-`admin@example.com` / `Password123`.
+The Secret is optional: without it the AI service runs in mock mode. All ten
+pods (PostgreSQL, monolith, Calendar, Notification, Insights, GraphQL, AI,
+frontend, Prometheus and Grafana) should reach `Running`. Two Services are
+exposed outside the cluster: the frontend at http://localhost:8080 (sign in as
+`admin@example.com` / `Password123`) and Grafana at http://localhost:3100.
 
 PostgreSQL loads the schema, migrations and seed data from the `postgres-init`
 ConfigMap (`postgres-init-configmap.yaml`) on its first start, the same files
@@ -81,8 +81,47 @@ kubectl create configmap postgres-init -n meetingloop --dry-run=client -o yaml \
   > deployment/kubernetes/postgres-init-configmap.yaml
 ```
 
-The Ops page needs Prometheus, which runs only in Docker Compose; in the
-cluster it shows that ops-service is unavailable.
+### ops-service (Prometheus and Grafana)
+
+The `ops-*.yaml` manifests run the same ops-service as Docker Compose:
+
+- **Prometheus** (`ops-prometheus`) collects `GET /metrics` from every service
+  every 15 seconds and keeps 7 days of data on the `ops-prometheus-data`
+  volume. Its Service is ClusterIP only, so it has no address outside the
+  cluster. The frontend's Ops tab reads it through the Monolith's admin-only
+  `/api/ops` (`OPS_PROMETHEUS_URL` in `configmap.yaml`). A NetworkPolicy
+  allows only the Monolith and Grafana to connect; Docker Desktop's cluster
+  does not enforce NetworkPolicy, but clusters with Calico, Cilium or GKE
+  Dataplane V2 do.
+- **Grafana** (`ops-grafana`) is at http://localhost:3100 with the
+  "MeetingLoop services" dashboard. Anyone can view it; editing needs the
+  `admin` login with `GRAFANA_ADMIN_PASSWORD` from `secrets.yaml`.
+
+If the Monolith was running before `OPS_PROMETHEUS_URL` was added, restart it
+so it reads the new ConfigMap value:
+
+```bash
+kubectl rollout restart deployment monolith -n meetingloop
+```
+
+The Prometheus and Grafana ConfigMaps are copies of the files in
+`project/code/services/ops-service`. After changing those files, regenerate the
+ConfigMaps and restart the two deployments:
+
+```bash
+kubectl create configmap ops-prometheus-config -n meetingloop --dry-run=client -o yaml \
+  --from-file=prometheus.yml=project/code/services/ops-service/prometheus/prometheus.yml \
+  > deployment/kubernetes/ops-prometheus-configmap.yaml
+kubectl create configmap ops-grafana-provisioning -n meetingloop --dry-run=client -o yaml \
+  --from-file=datasources.yml=project/code/services/ops-service/grafana/provisioning/datasources/prometheus.yml \
+  --from-file=dashboards.yml=project/code/services/ops-service/grafana/provisioning/dashboards/dashboards.yml \
+  > deployment/kubernetes/ops-grafana-provisioning-configmap.yaml
+kubectl create configmap ops-grafana-dashboards -n meetingloop --dry-run=client -o yaml \
+  --from-file=meetingloop.json=project/code/services/ops-service/grafana/dashboards/meetingloop.json \
+  > deployment/kubernetes/ops-grafana-dashboards-configmap.yaml
+kubectl apply -f deployment/kubernetes/
+kubectl rollout restart deployment ops-prometheus ops-grafana -n meetingloop
+```
 
 ### Docker Desktop in kind mode
 
