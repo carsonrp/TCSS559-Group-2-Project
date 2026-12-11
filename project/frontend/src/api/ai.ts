@@ -80,19 +80,26 @@ export class AiError extends ApiError {
 const FRIENDLY: Record<string, string> = {
   LLM_UNAVAILABLE: "The AI couldn't produce a usable answer, so nothing was saved. Try again in a moment.",
   MONOLITH_UNAVAILABLE: "The AI Service couldn't reach MeetingLoop's API. Try again in a moment.",
+  STT_UNAVAILABLE: "The audio couldn't be transcribed. Try again, or record or upload it again.",
+  AUDIO_TOO_LARGE: 'The audio is too large (25 MB at most). Record a shorter clip or compress the file.',
+  UNSUPPORTED_AUDIO: 'That audio format is not supported. Use webm, ogg, m4a/mp4, mp3, wav or flac.',
 };
 
 async function aiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return aiSend<T>(path, JSON.stringify(body), 'application/json', signal);
+}
+
+async function aiSend<T>(path: string, body: BodyInit, contentType: string, signal?: AbortSignal): Promise<T> {
   const token = getToken();
   let response: Response;
   try {
     response = await fetch(`${AI_URL}${path}`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': contentType,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify(body),
+      body,
       signal,
     });
   } catch (error) {
@@ -122,6 +129,52 @@ export function prepareMeeting(meetingId: number, question: string | undefined, 
   return aiPost<MeetingPrep>('/chains/meeting-prep', body, signal);
 }
 
+// ---- Audio to meeting ----
+
+export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+
+export interface Transcript {
+  mode: AiMode;
+  text: string;
+  language: string | null;
+  duration_seconds: number | null;
+  request_id: string;
+  steps: AiStep[];
+}
+
+export interface MeetingDraft {
+  title: string;
+  description: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  organizer_id: number | null;
+  organizer_name: string | null;
+  attendees: { user_id: number; name: string; required: boolean }[];
+}
+
+export interface MeetingDraftResult {
+  mode: AiMode;
+  time_zone: string;
+  draft: MeetingDraft;
+  unmatched_people: string[];
+  warnings: { code: string; message: string }[];
+  conflicts: { meeting_id: number; title: string }[];
+  rejected: RejectedItem[];
+  request_id: string;
+  steps: AiStep[];
+}
+
+/** Audio (a recording or an uploaded file) to text, via the AI Service's speech-to-text. */
+export function transcribeAudio(audio: Blob, signal?: AbortSignal) {
+  return aiSend<Transcript>('/transcribe', audio, audio.type || 'application/octet-stream', signal);
+}
+
+/** Text to a meeting draft in the browser's time zone. Nothing is created. */
+export function draftMeeting(text: string, signal?: AbortSignal) {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return aiPost<MeetingDraftResult>('/chains/meeting-draft', { text, time_zone: timeZone }, signal);
+}
+
 /** Readable text for the reasons the service rejects AI output. */
 export function rejectionLabel(reason: string) {
   const labels: Record<string, string> = {
@@ -136,6 +189,8 @@ export function rejectionLabel(reason: string) {
     INVALID_TIME: "the suggested time isn't valid",
     TIME_IN_PAST: 'the suggested time is in the past',
     SLOT_CONFLICT: 'the suggested time clashes with a participant’s meetings',
+    ATTENDEE_NOT_A_USER: "the attendee isn't a MeetingLoop user",
+    ORGANIZER_NOT_A_USER: "the organizer isn't a MeetingLoop user",
   };
   return labels[reason] ?? reason;
 }

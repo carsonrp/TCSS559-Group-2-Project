@@ -41,5 +41,9 @@ export function createMonolithClient({ baseUrl, timeoutMs = 5000, http = axios }
     checkSlot: ({ start, end, attendeeIds }, token) =>
       call('get', '/api/meetings/validate', token, undefined, { start, end, attendees: attendeeIds.join(',') }),
     createActionItem: (id, item, token) => call('post', `/api/meetings/${id}/action-items`, token, item),
+    listUsers: (token) => call('get', '/api/users', token),
+    // A cheap JWT-protected read: proves the caller is signed in before audio
+    // is sent to the paid transcription API.
+    verifyToken: (token) => call('get', '/api/meetings', token, undefined, { page: 1, limit: 1 }),
   };
 }

@@ -1,9 +1,12 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { createMeeting,Save fetchUsers, Person } from '../api/meetings';
+import { createMeeting, fetchUsers, Person } from '../api/meetings';
+import type { MeetingDraft } from '../api/ai';
 
 interface Props {
   initialStart: Date;
   initialEnd: Date;
+  /** Prefill from an AI draft (audio to meeting). The user still reviews and creates it. */
+  draft?: MeetingDraft;
   onClose: () => void;
   onCreated: (meetingId: number) => void;
 }
@@ -18,14 +21,16 @@ function toLocalInput(date: Date) {
 
 type AttendeeChoice = 'none' | 'required' | 'optional';
 
-export default function CreateMeetingDialog({ initialStart, initialEnd, onClose, onCreated }: Props) {
+export default function CreateMeetingDialog({ initialStart, initialEnd, draft, onClose, onCreated }: Props) {
   const [users, setUsers] = useState<Person[]>([]);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(draft?.title ?? '');
+  const [description, setDescription] = useState(draft?.description ?? '');
   const [start, setStart] = useState(toLocalInput(initialStart));
   const [end, setEnd] = useState(toLocalInput(initialEnd));
-  const [organizerId, setOrganizerId] = useState<number | ''>('');
-  const [attendees, setAttendees] = useState<Record<number, AttendeeChoice>>({});
+  const [organizerId, setOrganizerId] = useState<number | ''>(draft?.organizer_id ?? '');
+  const [attendees, setAttendees] = useState<Record<number, AttendeeChoice>>(() =>
+    Object.fromEntries((draft?.attendees ?? []).map((a) => [a.user_id, a.required ? 'required' : 'optional']))
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -89,6 +94,9 @@ export default function CreateMeetingDialog({ initialStart, initialEnd, onClose,
         onSubmit={handleSubmit}
       >
         <h2 className="panel-title">New meeting</h2>
+        {draft && (
+          <p className="draft-note">Filled in from your audio by AI. Check every field before creating the meeting.</p>
+        )}
 
         <label className="field">
           <span>Title</span>

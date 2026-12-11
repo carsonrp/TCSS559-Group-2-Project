@@ -34,17 +34,63 @@ With `"save": false` it returns the checked items without saving them. Returns 2
 
 Returns 200 with `{ data: { mode, meeting_id, briefing, reschedule_proposal, tool_calls, rejected } }`.
 
+## Audio to meeting
+
+Two endpoints turn a voice note into a meeting draft. Neither creates anything.
+
+`POST /transcribe`: the body is the raw audio file with its MIME type as
+`Content-Type` (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/x-m4a`, `audio/mpeg`,
+`audio/wav`, `audio/flac`), at most 25 MB; optional `?language=en`. The caller's JWT is
+checked with the monolith first, so only signed-in users can use the paid transcription
+API. Returns `{ data: { mode, text, language, duration_seconds, request_id, steps } }`.
+
+`POST /chains/meeting-draft` with `{ "text": "...", "time_zone": "America/Los_Angeles" }`:
+
+1. Reads the users from the monolith.
+2. Live: asks the LLM for JSON (title, description, start/end or duration, organizer,
+   attendees, names it could not match). Mock: rules find user names, "today",
+   "tomorrow", weekdays, "Dec 15", times like "10 am" or "at 14:30", and "for 45 minutes".
+3. Checks the draft: organizer and attendees must be real users (others go to `rejected`),
+   times must be valid; a missing start, organizer or attendees, a start in the past, or a
+   default length comes back as a warning. Length defaults to 1 hour and is capped at 8.
+4. Checks the time with `GET /api/meetings/validate` and warns about clashes.
+
+Returns `{ data: { mode, time_zone, draft, unmatched_people, warnings, conflicts, rejected,
+request_id, steps } }`. The frontend opens its "New meeting" form prefilled with the draft;
+the user creates the meeting with `POST /api/meetings`.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `STT_API_URL` | derived from `LLM_API_URL` (`.../chat/completions` -> `.../audio/transcriptions`) | OpenAI-compatible transcription endpoint |
+| `STT_API_KEY` | `LLM_API_KEY` | Key for it |
+| `STT_MODEL` | `whisper-large-v3-turbo` | Whisper model |
+| `STT_TIMEOUT_MS` | `60000` | Transcription timeout (one retry) |
+| `STT_MOCK_DELAY_MS` | `800` | Mock mode only: how long a canned transcription takes |
+
+Without a key (or with `AI_MOCK=true`) transcription runs in mock mode: no audio leaves the
+service, and after a short delay (`STT_MOCK_DELAY_MS`, default 800) it returns one of seven
+canned voice notes in Whisper's style. They name the seeded users, so the draft step finds
+real attendees, and the speaker ("Hi, this is Sofia") becomes the organizer. The note is
+picked from the audio bytes, so the same recording always gives the same transcript and
+different recordings vary. One note has no specific time, to show the draft's warnings. The
+canned notes are `MOCK_TRANSCRIPTS` in `src/stt/client.js`; `duration_seconds` is estimated
+from the text at a normal speaking pace and `language` is `english`. `GET /health` reports `stt_mode`. Metrics: `ai_stt_requests_total`,
+`ai_stt_latency_seconds`, `ai_stt_audio_seconds_total`, and chain runs for `transcribe`
+and `meeting_draft` in `ai_chain_requests_total`.
+
 ## Frontend
 
 The meeting details panel uses both chains (`frontend/src/AI/`, `frontend/src/api/ai.ts`).
 In Docker, nginx proxies `/ai/` to this service with a 120 s timeout.
 The frontend runs chain 1 with `"save": false`, then saves the items the user selects
 through the monolith. It applies a `reschedule_proposal` only after the user confirms,
-by sending its times to `PUT /api/meetings/:id`.
+by sending its times to `PUT /api/meetings/:id`. The calendar's **From audio** button uses
+`/transcribe` and `/chains/meeting-draft` (`frontend/src/AI/AudioMeetingDialog.tsx`); nginx
+allows 26 MB request bodies on `/ai/` for the audio.
 
 ## Errors
 
-401 without a token; 422 for a bad body; 404 for an unknown meeting; 502 `MONOLITH_UNAVAILABLE`; 503 `LLM_UNAVAILABLE` when the LLM fails twice or does not finish with valid JSON (nothing is saved).
+401 without a token; 422 for a bad body; 404 for an unknown meeting; 502 `MONOLITH_UNAVAILABLE`; 503 `LLM_UNAVAILABLE` when the LLM fails twice or does not finish with valid JSON (nothing is saved). For audio: 413 `AUDIO_TOO_LARGE`, 415 `UNSUPPORTED_AUDIO`, 503 `STT_UNAVAILABLE`.
 
 ## Modes
 

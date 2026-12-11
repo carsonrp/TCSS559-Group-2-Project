@@ -9,7 +9,7 @@ configuration. It runs as two Compose containers, `ops-prometheus` and
 monolith / calendar / notification / graphql / ai / insights
         GET /metrics (every 15 s)
                  |
-         ops-prometheus (:9090)  -- 7 days of data (OPS_RETENTION)
+         ops-prometheus (private "ops" network, no host port)  -- 7 days of data (OPS_RETENTION)
             |                \
    ops-grafana (:3100)    Monolith GET /api/ops/query, /api/ops/query_range (JWT)
    "MeetingLoop services"        |
@@ -49,12 +49,12 @@ by nginx; Prometheus reaches it on the Compose network.
 
 - Grafana: http://localhost:3100 (port: `GRAFANA_PORT`). Anyone can view; sign in
   as `admin` / `GRAFANA_ADMIN_PASSWORD` (default `meetingloop-local-only`) to edit.
-- Prometheus: http://localhost:9090 (query UI and Status > Targets).
+- Prometheus: not reachable from the host. See "Access and security" below.
 - Frontend: the **Ops** tab, through the Monolith's authenticated `/api/ops`
   routes (`OPS_PROMETHEUS_URL`).
 
-Anonymous Grafana access and the published Prometheus port are for local
-development; turn them off before deploying anywhere shared.
+Anonymous Grafana access is for local development; turn it off before deploying
+anywhere shared.
 
 ## Useful queries
 
@@ -66,3 +66,60 @@ sum by (job) (rate(http_requests_total{status=~"5.."}[5m]))
 histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket[5m])))
 topk(10, sum by (job, method, route) (rate(http_requests_total[5m])))
 ```
+
+## Access and security
+
+Prometheus has no login of its own, so it is closed off and the Monolith's token is
+the only way in:
+
+- **No host port, private network.** `ops-prometheus` is only on the internal `ops`
+  Docker network (`internal: true`: no published ports, no internet). The Monolith,
+  Grafana and the services it collects `/metrics` from are the only containers on it;
+  the frontend, nginx and PostgreSQL are not.
+- **Reads go through the Monolith.** `GET /api/ops/...` requires the JWT from
+  `POST /api/auth/login` for a user with role `admin` (401 without a valid token, 403
+  for other roles). The Monolith forwards only read-only Prometheus API endpoints, each
+  with its own parameter allowlist:
+
+  | Monolith path | Prometheus API |
+  | --- | --- |
+  | `GET /api/ops/query?query=&time=` | `/api/v1/query` |
+  | `GET /api/ops/query_range?query=&start=&end=&step=` | `/api/v1/query_range` (range at most 31 days, at most 11,000 points) |
+  | `GET /api/ops/series?match[]=&start=&end=` | `/api/v1/series` |
+  | `GET /api/ops/labels?match[]=&start=&end=` | `/api/v1/labels` |
+  | `GET /api/ops/label/{name}/values` | `/api/v1/label/{name}/values` |
+  | `GET /api/ops/targets?state=` | `/api/v1/targets` |
+  | `GET /api/ops/metadata?metric=&limit=` | `/api/v1/metadata` |
+  | `GET /api/ops/status/buildinfo` | `/api/v1/status/buildinfo` |
+
+  Anything else (admin, TSDB, lifecycle or write endpoints) does not exist on the
+  Monolith. Times are checked before forwarding, unknown parameters are dropped,
+  responses carry `Cache-Control: no-store`, and each read is logged as a JSON line
+  (`{"event":"ops.read","user_id":…,"endpoint":…}`).
+
+Example with curl (admin account):
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"Password123"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+curl -s "http://localhost:3000/api/ops/targets?state=active" -H "Authorization: Bearer $TOKEN"
+```
+
+**Debugging only:** to open the Prometheus UI temporarily, publish it on this machine's
+loopback with an override file (not committed) and remove it afterwards:
+
+```yaml
+# docker-compose.debug.yml
+services:
+  ops-prometheus:
+    networks: [ops, default]
+    ports: ["127.0.0.1:9090:9090"]
+```
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d ops-prometheus
+```
+
+**Still open (not covered by this setup):** Grafana allows anonymous viewing
+(`GF_AUTH_ANONYMOUS_ENABLED`), and every service's `GET /metrics` is reachable on its
+published port without a token.

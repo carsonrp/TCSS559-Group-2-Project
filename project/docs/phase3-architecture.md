@@ -17,7 +17,7 @@ Gateway / MeetingLoop Monolith (:3000)
   |-- GraphQL Service (:3030) -- MeetingLoop Monolith (meetings and insights)
   `-- AI Service (:3040) -- configured LLM API
 
-ops-service: Prometheus (:9090) collects GET /metrics from every service above;
+ops-service: Prometheus (private "ops" network, no host port) collects GET /metrics from every service above;
 Grafana (:3100) and the frontend Ops tab (via the Monolith's /api/ops) read it.
 ```
 

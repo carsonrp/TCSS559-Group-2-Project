@@ -62,6 +62,22 @@ show **Mock mode** when the AI Service has no LLM configured. A collapsed
 **Details** section lists the run's steps and request id (it matches the AI
 Service's log lines).
 
+## New meeting from audio
+
+**🎙 From audio** in the calendar toolbar opens a three-step dialog:
+
+1. **Audio**: **Record** (microphone; stops by itself after 10 minutes) or **Upload a
+   file** (webm, ogg, m4a/mp4, mp3, wav or flac, up to 25 MB), then **Transcribe**.
+2. **Text**: the transcript, editable. You can also type the request without audio.
+3. **Meeting draft**: the AI Service turns the text into a draft (title, time in your
+   time zone, organizer, attendees matched to MeetingLoop users) and lists warnings such
+   as a missing time, names it could not match, or a clash with someone's meeting.
+
+**Review and create…** opens the regular **New meeting** form, prefilled and marked as
+filled in by AI. Nothing is created until you click **Create meeting** there. The
+microphone needs a secure page (`https://` or `localhost`); browsers ask for permission
+the first time.
+
 ## Running in Docker
 
 `docker compose up --build` from the `project` folder builds this folder's

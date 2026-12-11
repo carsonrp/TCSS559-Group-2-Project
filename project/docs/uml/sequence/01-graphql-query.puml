@@ -1,0 +1,112 @@
+@startuml 01-graphql-query
+!include _style.iuml
+title Sequence 1 — A GraphQL query across the services\nquery MeetingDetails($id) { meeting(id: $id) { … insights readiness dependencies action_items } }
+autonumber "<b>0."
+
+actor "User" as user
+box "Frontend container" #FAF8FE
+  participant "Browser\n(React app / GraphiQL)" as web
+  participant "nginx\n:8080" as nginx
+end box
+box "GraphQL Service :3030" #F2F8F1
+  participant "Express\nPOST /graphql" as gql
+  participant "graphql-js executor\n(schema.graphql)" as exec
+  participant "Resolvers\n(schema.js + per-request cache)" as res
+end box
+box "Monolith :3000" #EEF3FB
+  participant "authenticateJWT\n(+ requireRole('admin')\nfor /api/insights)" as auth
+  participant "Meetings, users,\ndependencies, readiness,\naction-items modules" as mono
+end box
+participant "Insights Service\n:3050" as ins
+database "PostgreSQL" as db
+
+user -> web : Open a meeting / run a query
+web -> nginx : POST /graphql\nAuthorization: Bearer <JWT>\n{ query, variables: { id: 5 } }
+nginx -> gql : proxy_pass graphql-service:3030
+gql -> exec : graphql({ schema, source, variables,\ncontext: { authorization, cache } })
+exec -> exec : Parse and validate against schema.graphql\n(fields, enums, DateTime)
+alt query invalid
+  exec --> gql : { errors } (no REST call made)
+  gql --> nginx : 200 { errors }
+  nginx --> web : 200 { errors }
+end
+
+== Root field: Query.meeting(id) ==
+exec -> res : resolve meeting(id: 5)
+res -> auth : GET /api/meetings/5 (Bearer <JWT>)
+auth -> mono : JWT valid → meetings module
+mono -> db : SELECT meeting, organizer, attendees
+db --> mono : rows
+mono --> res : 200 { data: meeting }  (cached: meeting:5)
+note right of res
+  404 → meeting: null
+  401 → error with extensions.status 401
+  (the frontend then signs the user out)
+end note
+
+== Meeting fields resolve in parallel; each REST call is made at most once per request ==
+par organizer and attendees
+  exec -> res : resolve organizer, attendees
+  res -> res : read from the cached meeting:5 (no call)
+else insights (admin only)
+  exec -> res : resolve insights
+  res -> auth : GET /api/insights/meetings/5
+  alt role is admin
+    auth -> ins : forward GET /insights/meetings/5
+    ins -> db : read-only queries (participants, working hours, overlaps)
+    db --> ins : rows
+    ins --> auth : 200 { data }
+    auth --> res : 200 { data: insights }
+  else other roles
+    auth --> res : 403 FORBIDDEN
+    res --> exec : insights: null + error (extensions.status 403);\nthe rest of the meeting is still returned
+  end
+else readiness
+  exec -> res : resolve readiness
+  res -> auth : GET /api/meetings/5/readiness
+  auth -> mono : readiness module
+  mono -> db : prerequisites, action items
+  db --> mono : rows
+  mono --> res : 200 { data: readiness }
+else dependencies
+  exec -> res : resolve dependencies
+  res -> auth : GET /api/meetings/5/dependencies
+  auth -> mono : dependencies module
+  mono -> db : meeting_dependencies + upstream/downstream meetings
+  db --> mono : rows
+  mono --> res : 200 { data: { upstream, downstream } }
+else action items
+  exec -> res : resolve action_items
+  res -> auth : GET /api/action-items?meeting_id=5
+  auth -> mono : action-items module
+  mono -> db : SELECT action_items
+  db --> mono : rows
+  mono --> res : 200 { data: [items] }
+end
+
+== Nested fields ==
+exec -> res : readiness.blocking[].owner, action_items[].owner
+res -> auth : GET /api/users  (once per request, cached)
+auth -> mono : users module
+mono -> db : SELECT users
+db --> mono : rows
+mono --> res : 200 { data: [users] } → owners looked up by id
+exec -> res : dependencies.upstream[].meeting { organizer … }
+res -> auth : GET /api/meetings/3  (only fields beyond the summary; cached)
+auth --> res : 200 { data: meeting }
+
+== Response ==
+res --> exec : field values (or a field error + null)
+exec --> gql : { data, errors? }
+gql -> gql : count graphql_operations_total{operation="MeetingDetails"}\n(GET /metrics, collected by ops-service)
+gql --> nginx : 200 { data, errors? }
+nginx --> web : 200 { data, errors? }
+web --> user : Meeting details panel / GraphiQL result
+
+note over web, db
+  The GraphQL Service owns no data: every resolver calls the Monolith's REST API with the caller's JWT,
+  so authentication and authorization (403 for non-admins on insights) stay in the Monolith.
+  The frontend's own queries, MeetingInsights(id) and InsightsSummary(start, end, tz), take the insights path above.
+  Not yet backed by REST (return NOT_IMPLEMENTED, status 501): me, Meeting.calendar_event, Meeting.schedule_changes.
+end note
+@enduml

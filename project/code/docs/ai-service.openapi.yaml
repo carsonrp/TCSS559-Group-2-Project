@@ -163,6 +163,136 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '502': { $ref: '#/components/responses/MonolithUnavailable' }
         '503': { $ref: '#/components/responses/LlmUnavailable' }
+  /transcribe:
+    post:
+      tags: [AI]
+      summary: Audio to text (speech-to-text)
+      description: |
+        The request body is the raw audio file, with its MIME type as Content-Type
+        (audio/webm, audio/ogg, audio/mp4, audio/x-m4a, audio/mpeg, audio/wav, audio/flac), at most
+        25 MB. The caller's JWT is checked with the Monolith first. Live mode uses an
+        OpenAI-compatible transcription endpoint (Groq whisper-large-v3-turbo by default); mock mode
+        returns a fixed sample sentence.
+      parameters:
+        - in: query
+          name: language
+          required: false
+          description: Two-letter language code (ISO 639-1) if known, e.g. en.
+          schema: { type: string, pattern: '^[a-z]{2}$' }
+      requestBody:
+        required: true
+        content:
+          audio/*:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The transcript.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      mode: { $ref: '#/components/schemas/Mode' }
+                      text: { type: string }
+                      language: { type: string, nullable: true }
+                      duration_seconds: { type: number, nullable: true }
+                      request_id: { type: string, format: uuid }
+                      steps:
+                        type: array
+                        items: { $ref: '#/components/schemas/Step' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { description: 'AUDIO_TOO_LARGE: more than 25 MB.' }
+        '415': { description: 'UNSUPPORTED_AUDIO: Content-Type is not a supported audio type.' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '502': { $ref: '#/components/responses/MonolithUnavailable' }
+        '503': { description: 'STT_UNAVAILABLE: transcription failed twice or the provider rejected the request.' }
+  /chains/meeting-draft:
+    post:
+      tags: [AI]
+      summary: Text to a meeting draft (never creates the meeting)
+      description: |
+        Turns text, such as an audio transcript, into a meeting draft. Organizer and attendees must
+        be MeetingLoop users; times are resolved in time_zone. Missing fields come back null with a
+        warning, and a clash with the attendees' meetings is reported as a SCHEDULING_CONFLICT
+        warning. The client shows the draft in its "New meeting" form and creates the meeting with
+        POST /api/meetings after the user reviews it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 10000 }
+                time_zone: { type: string, description: 'IANA time zone, e.g. America/Los_Angeles (default UTC)' }
+            example:
+              text: "Roadmap planning tomorrow at 10 am for 45 minutes with Daniel and Marcus."
+              time_zone: America/Los_Angeles
+      responses:
+        '200':
+          description: The draft, with warnings, conflicts and anything rejected.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      mode: { $ref: '#/components/schemas/Mode' }
+                      time_zone: { type: string }
+                      draft:
+                        type: object
+                        properties:
+                          title: { type: string }
+                          description: { type: string, nullable: true }
+                          start_time: { type: string, format: date-time, nullable: true }
+                          end_time: { type: string, format: date-time, nullable: true }
+                          organizer_id: { type: integer, nullable: true }
+                          organizer_name: { type: string, nullable: true }
+                          attendees:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                user_id: { type: integer }
+                                name: { type: string }
+                                required: { type: boolean }
+                      unmatched_people:
+                        type: array
+                        items: { type: string }
+                      warnings:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            code:
+                              type: string
+                              enum: [TITLE_DEFAULTED, START_TIME_MISSING, TIME_DEFAULTED, DURATION_DEFAULTED, DURATION_CAPPED, TIME_IN_PAST, ORGANIZER_MISSING, NO_ATTENDEES, PEOPLE_NOT_FOUND, SCHEDULING_CONFLICT]
+                            message: { type: string }
+                      conflicts:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            meeting_id: { type: integer }
+                            title: { type: string }
+                      rejected:
+                        type: array
+                        items: { $ref: '#/components/schemas/Rejected' }
+                      request_id: { type: string, format: uuid }
+                      steps:
+                        type: array
+                        items: { $ref: '#/components/schemas/Step' }
+        '400': { $ref: '#/components/responses/InvalidJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '502': { $ref: '#/components/responses/MonolithUnavailable' }
+        '503': { $ref: '#/components/responses/LlmUnavailable' }
 components:
   securitySchemes:
     BearerAuth:

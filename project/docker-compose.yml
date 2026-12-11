@@ -28,6 +28,7 @@ services:
       - "5432:5432"
 
   monolith:
+    networks: [default, ops]
     build:
       context: ./code
       dockerfile: Dockerfile
@@ -65,6 +66,7 @@ services:
       start_period: 10s
 
   calendar-service:
+    networks: [default, ops]
     build:
       context: ./code/services/calendar-service
       dockerfile: Dockerfile
@@ -93,6 +95,7 @@ services:
       start_period: 10s
 
   notification-service:
+    networks: [default, ops]
     build:
       context: ./code/services/notification-service
       dockerfile: Dockerfile
@@ -122,6 +125,7 @@ services:
       start_period: 10s
 
   insights-service:
+    networks: [default, ops]
     build:
       context: ./code/services/insights-service
       dockerfile: Dockerfile
@@ -145,6 +149,7 @@ services:
       start_period: 10s
 
   graphql-service:
+    networks: [default, ops]
     build:
       context: ./code/services/graphql-service
       dockerfile: Dockerfile
@@ -165,6 +170,7 @@ services:
       start_period: 10s
 
   ai-service:
+    networks: [default, ops]
     build:
       context: ./code/services/ai-service
       dockerfile: Dockerfile
@@ -175,6 +181,12 @@ services:
       LLM_API_URL: ${LLM_API_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
+      # Speech-to-text (audio to meeting). Optional: by default the URL is derived
+      # from LLM_API_URL (.../audio/transcriptions) and LLM_API_KEY is reused.
+      STT_API_URL: ${STT_API_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-whisper-large-v3-turbo}
+      STT_MOCK_DELAY_MS: ${STT_MOCK_DELAY_MS:-800}
     ports:
       - "3040:3040"
     healthcheck:
@@ -188,6 +200,9 @@ services:
   # Prometheus collects GET /metrics from every service every 15 seconds and
   # keeps 7 days of data. Grafana shows the "MeetingLoop services" dashboard.
   ops-prometheus:
+    # Only on the private "ops" network: no host port, no internet. Read it
+    # through the Monolith's /api/ops (admin JWT) or Grafana.
+    networks: [ops]
     image: prom/prometheus:v3.1.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -196,8 +211,6 @@ services:
     volumes:
       - ./code/services/ops-service/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
-    ports:
-      - "9090:9090"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
       interval: 10s
@@ -206,6 +219,7 @@ services:
       start_period: 10s
 
   ops-grafana:
+    networks: [default, ops]
     image: grafana/grafana:11.4.0
     environment:
       GF_SECURITY_ADMIN_USER: admin
@@ -264,6 +278,14 @@ services:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-8080}:80"
+
+networks:
+  default: {}
+  # Private network for Prometheus: the Monolith (which proxies /api/ops for
+  # admins), Grafana and the services whose /metrics Prometheus collects.
+  # internal: true means no host ports and no internet access on it.
+  ops:
+    internal: true
 
 volumes:
   postgres-data:

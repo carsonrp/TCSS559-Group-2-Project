@@ -25,6 +25,8 @@ import { API_BASE_LABEL, fetchMeetings, MeetingSummary } from '../api/meetings';
 import { statusColor, statusLabel, STATUS_COLORS } from './status';
 import MeetingDetails from './MeetingDetails';
 import CreateMeetingDialog from './CreateMeetingDialog';
+import AudioMeetingDialog from '../AI/AudioMeetingDialog';
+import type { MeetingDraft } from '../api/ai';
 import { DEFAULT_SCROLL_TIME, DEFAULT_VIEW, readPosition, savePosition, scrollTimeFrom } from './viewState';
 
 function toEvent(meeting: MeetingSummary): EventInput {
@@ -44,7 +46,8 @@ export default function Calendar() {
   const calendarRef = useRef<CalendarRef>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedMeetingId, setSelectedMeetingId] = useState<number | null>(null);
-  const [newRange, setNewRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [newRange, setNewRange] = useState<{ start: Date; end: Date; draft?: MeetingDraft } | null>(null);
+  const [audioOpen, setAudioOpen] = useState(false);
   // Where the calendar was before a reload or a tab switch. Read once: the
   // initial* options only apply when the calendar first renders.
   const [startPosition] = useState(readPosition);
@@ -105,6 +108,21 @@ export default function Calendar() {
     setNewRange({ start, end: new Date(start.getTime() + 60 * 60 * 1000) });
   };
 
+  // An AI draft from audio opens the regular form, prefilled; the user creates it.
+  const handleDraft = (draft: MeetingDraft) => {
+    const start = draft.start_time ? new Date(draft.start_time) : null;
+    const end = draft.end_time ? new Date(draft.end_time) : null;
+    if (start && end) {
+      setNewRange({ start, end, draft });
+    } else {
+      const next = new Date();
+      next.setMinutes(0, 0, 0);
+      next.setHours(next.getHours() + 1);
+      setNewRange({ start: next, end: new Date(next.getTime() + 60 * 60 * 1000), draft });
+    }
+    setAudioOpen(false);
+  };
+
   const handleCreated = (id: number) => {
     setNewRange(null);
     calendarRef.current?.getApi().refetchEvents();
@@ -122,9 +140,14 @@ export default function Calendar() {
             </span>
           ))}
         </div>
-        <button type="button" className="btn btn-primary" onClick={openNewMeeting}>
-          + New meeting
-        </button>
+        <div className="calendar-actions">
+          <button type="button" className="btn" onClick={() => setAudioOpen(true)} title="Record or upload audio, then review the meeting">
+            🎙 From audio
+          </button>
+          <button type="button" className="btn btn-primary" onClick={openNewMeeting}>
+            + New meeting
+          </button>
+        </div>
       </div>
 
       {error && <div className="calendar-error">{error}</div>}
@@ -167,10 +190,13 @@ export default function Calendar() {
         />
       )}
 
+      {audioOpen && <AudioMeetingDialog onClose={() => setAudioOpen(false)} onDraft={handleDraft} />}
+
       {newRange && (
         <CreateMeetingDialog
           initialStart={newRange.start}
           initialEnd={newRange.end}
+          draft={newRange.draft}
           onClose={() => setNewRange(null)}
           onCreated={handleCreated}
         />

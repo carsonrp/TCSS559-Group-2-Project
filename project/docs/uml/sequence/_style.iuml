@@ -1,0 +1,25 @@
+' Shared styling for the sequence diagrams (same palette as ../activity/_style.iuml).
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam TitleFontSize 18
+skinparam ArrowColor #4A4458
+skinparam ArrowFontSize 11
+skinparam SequenceMessageAlign left
+skinparam SequenceLifeLineBorderColor #B9B0CC
+skinparam SequenceLifeLineBackgroundColor #F4F0FC
+skinparam SequenceGroupBorderColor #9A90B0
+skinparam SequenceGroupHeaderFontStyle bold
+skinparam SequenceDividerBackgroundColor #F4F0FC
+skinparam SequenceDividerBorderColor #B9B0CC
+skinparam ParticipantBackgroundColor #F4F0FC
+skinparam ParticipantBorderColor #6D4FC2
+skinparam ParticipantBorderThickness 1.2
+skinparam ActorBorderColor #6D4FC2
+skinparam ActorBackgroundColor #F4F0FC
+skinparam DatabaseBackgroundColor #FBF4EC
+skinparam DatabaseBorderColor #C27A00
+skinparam BoxBorderColor #B9B0CC
+skinparam NoteBackgroundColor #FFFDE8
+skinparam NoteBorderColor #BDB58A

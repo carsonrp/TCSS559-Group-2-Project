@@ -200,7 +200,7 @@ docker compose up --build
 
 The stack exposes the Monolith at `:3000`, Calendar at `:3010`, Notification
 at `:3020`, GraphQL at `:3030`, AI at `:3040`, Insights at `:3050`,
-Prometheus at `:9090`, Grafana at `:3100`, API docs (Swagger UI) at `:8081`, and the
+Grafana at `:3100`, API docs (Swagger UI) at `:8081`, and the
 React frontend at `:8080` (override with `FRONTEND_PORT`).
 
 The `frontend` container is a two-stage build (`frontend/Dockerfile`): Node
@@ -278,6 +278,7 @@ Completed:
 - Google Calendar retries, local event persistence, and failed-sync fallback.
 - Standalone SMTP/mock Notification Service with persisted delivery records.
 - GraphQL Service for meeting and Meeting Insights reads (used by the frontend, with a GraphiQL tab), configurable LLM adapter, and health endpoints for every service.
+- New meeting from audio: record or upload a voice note, transcribe it (AI Service, Groq Whisper), turn it into a draft, review it in the New meeting form.
 - MCP server (`services/mcp-server`): MeetingLoop's read-only tools and AI chains for MCP clients.
 - AI features in the meeting details panel: an AI briefing with a confirmed reschedule, and meeting notes to proposed action items (AI Service).
 - ops-service: `/metrics` on every service, Prometheus, a Grafana dashboard, and an Ops tab in the frontend.
