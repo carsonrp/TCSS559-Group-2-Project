@@ -6,6 +6,7 @@ import { isAdmin, useSession } from '../api/auth';
 import AiBriefingSection from '../AI/AiBriefingSection';
 import ActionItemsSection from '../AI/ActionItemsSection';
 import DependenciesSection from './DependenciesSection';
+import { AttendeeList, MeetingActions } from './MeetingEditor';
 
 interface Props {
   meetingId: number;
@@ -74,17 +75,25 @@ export default function MeetingDetails({ meetingId, onClose, onChanged }: Props)
 
             {meeting.description && <p className="panel-description">{meeting.description}</p>}
 
+            <MeetingActions
+              key={meeting.id}
+              meeting={meeting}
+              onSaved={handleRescheduled}
+              onDeleted={() => {
+                onChanged?.();
+                onClose();
+              }}
+            />
+
             <h3 className="panel-heading">Organizer</h3>
             <PersonRow name={meeting.organizer.name} sub={`${meeting.organizer.role} · ${meeting.organizer.email}`} />
 
             <h3 className="panel-heading">Attendees ({meeting.attendees.length})</h3>
-            <ul className="people">
-              {meeting.attendees.map((a) => (
-                <li key={a.user_id}>
-                  <PersonRow name={a.name} sub={`${a.role} · ${a.timezone}`} tag={a.required ? undefined : 'Optional'} />
-                </li>
-              ))}
-            </ul>
+            <AttendeeList
+              meeting={meeting}
+              onChanged={handleRescheduled}
+              renderPerson={(a) => <PersonRow name={a.name} sub={`${a.role} · ${a.timezone}`} tag={a.required ? undefined : 'Optional'} />}
+            />
 
             <DependenciesSection key={meeting.start_time} meeting={meeting} />
 

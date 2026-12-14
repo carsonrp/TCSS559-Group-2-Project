@@ -103,7 +103,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(message, response.status, err?.details);
   }
 
-  return body.data as T;
+  return (body && typeof body === 'object' && 'data' in body ? body.data : body) as T;
 }
 
 interface GraphQLErrorEntry {
@@ -231,6 +231,8 @@ export interface Readiness {
   status: 'ready' | 'at_risk' | 'not_ready';
   blocking: ReadinessItem[];
   at_risk: ReadinessItem[];
+  complete: ReadinessItem[];
+  warnings: ReadinessItem[];
   counts: { required: number; required_done: number; optional_open: number };
 }
 
@@ -246,8 +248,50 @@ export function addDependency(meetingId: number, upstreamMeetingId: number, minG
   });
 }
 
+export function addPrerequisite(
+  meetingId: number,
+  prerequisite:
+    | { kind: 'action_item'; action_item_id: number; required: boolean }
+    | { kind: 'document'; title: string; due_date: string | null; required: boolean }
+) {
+  return request<unknown>(`/api/meetings/${meetingId}/prerequisites`, {
+    method: 'POST',
+    body: JSON.stringify(prerequisite),
+  });
+}
+
+export function fetchOpenActionItems() {
+  return request<ActionItem[]>('/api/action-items?status=open');
+}
+
 export function fetchReadiness(meetingId: number) {
   return request<Readiness>(`/api/meetings/${meetingId}/readiness`);
+}
+
+export interface ConflictCheck {
+  conflict: boolean;
+  conflictingMeetings: { meetingId: number; title: string }[];
+}
+
+/** GET /api/meetings/validate: is anyone already booked in this window? */
+export function checkConflicts(start: Date, end: Date, userIds: number[], signal?: AbortSignal) {
+  const params = new URLSearchParams({ start: start.toISOString(), end: end.toISOString(), attendees: userIds.join(',') });
+  return request<ConflictCheck>(`/api/meetings/validate?${params}`, { signal });
+}
+
+export function deleteMeeting(id: number) {
+  return request<void>(`/api/meetings/${id}`, { method: 'DELETE' });
+}
+
+export function addAttendee(meetingId: number, userId: number, required: boolean) {
+  return request<MeetingAttendee>(`/api/meetings/${meetingId}/attendees`, {
+    method: 'POST',
+    body: JSON.stringify({ user_id: userId, required }),
+  });
+}
+
+export function removeAttendee(meetingId: number, userId: number) {
+  return request<void>(`/api/meetings/${meetingId}/attendees/${userId}`, { method: 'DELETE' });
 }
 
 // ---- Action items ----
@@ -295,6 +339,13 @@ export function updateActionItemStatus(id: number, status: ActionItemStatus) {
   return request<ActionItem>(`/api/action-items/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
+  });
+}
+
+export function updateActionItem(id: number, changes: { owner_id?: number | null; due_date?: string | null }) {
+  return request<ActionItem>(`/api/action-items/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(changes),
   });
 }
 

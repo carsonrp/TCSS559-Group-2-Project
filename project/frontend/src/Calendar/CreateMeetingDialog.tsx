@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { createMeeting, fetchUsers, Person } from '../api/meetings';
+import { checkConflicts, ConflictCheck, createMeeting, fetchUsers, Person } from '../api/meetings';
 import type { MeetingDraft } from '../api/ai';
 
 interface Props {
@@ -46,6 +46,30 @@ export default function CreateMeetingDialog({ initialStart, initialEnd, draft, o
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const [conflicts, setConflicts] = useState<ConflictCheck | null>(null);
+  const selectedIds = Object.entries(attendees)
+    .filter(([, choice]) => choice !== 'none')
+    .map(([id]) => Number(id));
+  const checkKey = `${start}|${end}|${organizerId}|${selectedIds.join(',')}`;
+
+  useEffect(() => {
+    const ids = [...(organizerId === '' ? [] : [organizerId]), ...selectedIds.filter((id) => id !== organizerId)];
+    const from = new Date(start);
+    const to = new Date(end);
+    if (ids.length === 0 || !(to > from)) return setConflicts(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      checkConflicts(from, to, ids, controller.signal)
+        .then(setConflicts)
+        .catch(() => setConflicts(null));
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey]);
+
   const cycleAttendee = (id: number) => {
     setAttendees((prev) => {
       const next: Record<AttendeeChoice, AttendeeChoice> = { none: 'required', required: 'optional', optional: 'none' };
@@ -59,7 +83,8 @@ export default function CreateMeetingDialog({ initialStart, initialEnd, draft, o
 
     const chosen = Object.entries(attendees)
       .filter(([, choice]) => choice !== 'none')
-      .map(([id, choice]) => ({ user_id: Number(id), required: choice === 'required' }));
+      .map(([id, choice]) => ({ user_id: Number(id), required: choice === 'required' }))
+      .filter((a) => a.user_id !== organizerId);
 
     if (!title.trim()) return setError('Title is required.');
     if (organizerId === '') return setError('Choose an organizer.');
@@ -155,6 +180,14 @@ export default function CreateMeetingDialog({ initialStart, initialEnd, draft, o
           <span>Description</span>
           <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
         </label>
+
+        {conflicts?.conflict && (
+          <p className="form-error">
+            Someone is already booked at this time:{' '}
+            {conflicts.conflictingMeetings.map((m) => m.title).join(', ')}.
+          </p>
+        )}
+        {conflicts && !conflicts.conflict && <p className="muted ai-small">No conflicts at this time.</p>}
 
         {error && <p className="form-error">{error}</p>}
 

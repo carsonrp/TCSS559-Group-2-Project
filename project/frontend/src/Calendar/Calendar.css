@@ -191,3 +191,6 @@
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
 .calendar-actions { display: flex; gap: 8px; align-items: center; }
+
+.attendee-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meeting-actions { margin-bottom: 8px; }

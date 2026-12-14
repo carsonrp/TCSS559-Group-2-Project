@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActionItemSuggestions, ProposedActionItem, rejectionLabel, suggestActionItems } from '../api/ai';
 import {
   ACTION_ITEM_TRANSITIONS,
@@ -7,6 +7,7 @@ import {
   createActionItem,
   fetchActionItems,
   MeetingDetail,
+  updateActionItem,
   updateActionItemStatus,
 } from '../api/meetings';
 import { AiErrorMessage, ModeBadge, RunDetails, Thinking, useAiRequest, useElapsed } from './shared';
@@ -29,6 +30,9 @@ const ACTION_LABEL: Record<ActionItemStatus, string> = {
   dropped: 'Drop',
   proposed: 'Propose',
 };
+
+const toDueDate = (day: string) => (day ? `${day}T17:00:00.000Z` : null);
+const toDayInput = (due: string | null) => (due ? due.slice(0, 10) : '');
 
 function formatDue(due: string | null) {
   if (!due) return null;
@@ -79,6 +83,57 @@ export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail
       setBusyId(null);
     }
   };
+
+  // ---- Manual items and edits ----
+  const [newText, setNewText] = useState('');
+  const [newOwner, setNewOwner] = useState('');
+  const [newDue, setNewDue] = useState('');
+  const [editing, setEditing] = useState<{ id: number; owner: string; due: string } | null>(null);
+
+  const addManual = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newText.trim()) return setListError('Describe the action item.');
+    setBusyId(-1);
+    try {
+      await createActionItem(meeting.id, {
+        description: newText.trim(),
+        owner_id: newOwner ? Number(newOwner) : null,
+        due_date: toDueDate(newDue),
+      });
+      setNewText('');
+      setNewOwner('');
+      setNewDue('');
+      load();
+    } catch (err) {
+      setListError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setBusyId(editing.id);
+    try {
+      const updated = await updateActionItem(editing.id, {
+        owner_id: editing.owner ? Number(editing.owner) : null,
+        due_date: toDueDate(editing.due),
+      });
+      setItems((current) => current?.map((i) => (i.id === updated.id ? { ...i, ...updated } : i)) ?? null);
+      setEditing(null);
+      setListError(null);
+    } catch (err) {
+      setListError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const ownerOptions = Array.from(people.entries()).map(([id, name]) => (
+    <option key={id} value={id}>
+      {name}
+    </option>
+  ));
 
   // ---- Notes to suggestions ----
   const [notes, setNotes] = useState('');
@@ -155,9 +210,33 @@ export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail
                   {item.origin === 'ai' && <> · from AI</>}
                 </span>
                 {item.evidence_quote && <q className="ai-quote">{item.evidence_quote}</q>}
+                {editing?.id === item.id && (
+                  <div className="ai-row">
+                    <select className="ai-input" value={editing.owner} onChange={(e) => setEditing({ ...editing, owner: e.target.value })} aria-label="Owner">
+                      <option value="">No owner</option>
+                      {ownerOptions}
+                    </select>
+                    <input className="ai-input" type="date" value={editing.due} onChange={(e) => setEditing({ ...editing, due: e.target.value })} aria-label="Due date" />
+                    <button type="button" className="btn btn-small btn-primary" disabled={busyId === item.id} onClick={saveEdit}>
+                      Save
+                    </button>
+                    <button type="button" className="btn btn-small" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
               {ACTION_ITEM_TRANSITIONS[item.status].length > 0 && (
                 <div className="ai-item-actions">
+                  {(item.status === 'open' || item.status === 'proposed') && editing?.id !== item.id && (
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => setEditing({ id: item.id, owner: item.owner_id ? String(item.owner_id) : '', due: toDayInput(item.due_date) })}
+                    >
+                      Edit
+                    </button>
+                  )}
                   {ACTION_ITEM_TRANSITIONS[item.status].map((next) => (
                     <button
                       key={next}
@@ -175,6 +254,28 @@ export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail
           ))}
         </ul>
       )}
+
+      <h4 className="ai-subheading">Add an action item</h4>
+      <form onSubmit={addManual}>
+        <input
+          className="ai-input"
+          style={{ width: '100%', boxSizing: 'border-box' }}
+          value={newText}
+          onChange={(e) => setNewText(e.target.value)}
+          placeholder="What needs to be done?"
+          aria-label="New action item"
+        />
+        <div className="ai-row">
+          <select className="ai-input" value={newOwner} onChange={(e) => setNewOwner(e.target.value)} aria-label="New action item owner">
+            <option value="">No owner</option>
+            {ownerOptions}
+          </select>
+          <input className="ai-input" type="date" value={newDue} onChange={(e) => setNewDue(e.target.value)} aria-label="New action item due date" />
+          <button type="submit" className="btn btn-small btn-primary" disabled={busyId === -1}>
+            Add
+          </button>
+        </div>
+      </form>
 
       <h4 className="ai-subheading">From meeting notes</h4>
       <label className="field ai-notes">
