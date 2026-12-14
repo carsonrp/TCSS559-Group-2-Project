@@ -11,8 +11,9 @@ export function notFoundHandler(req, _res, next) {
   );
 }
 
-// PostgreSQL foreign-key violation (SQLSTATE 23503) on delete: the row is still
-// referenced, e.g. a meeting that has dependencies or action items.
+// PostgreSQL foreign-key violation on delete (23503, or 23001 for ON DELETE
+// RESTRICT): the row is still referenced, e.g. a meeting that has dependencies
+// or action items.
 function fromPostgresError(error) {
   // Malformed JSON body (thrown by express.json before any route runs).
   if (error?.type === 'entity.parse.failed') {
@@ -20,7 +21,7 @@ function fromPostgresError(error) {
       reason: error.message,
     });
   }
-  if (error?.code === '23503' && /update or delete/i.test(error.message ?? '')) {
+  if ((error?.code === '23503' || error?.code === '23001') && /update or delete/i.test(error.message ?? '')) {
     return new AppError(
       'This record is still referenced by other data (for example dependencies or action items)',
       409,

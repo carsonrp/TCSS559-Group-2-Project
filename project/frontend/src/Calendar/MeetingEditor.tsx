@@ -99,7 +99,7 @@ export function MeetingActions({ meeting, onSaved, onDeleted }: Props) {
                   run(
                     () =>
                       deleteMeeting(meeting.id).catch((err) => {
-                        if ((err as { status?: number }).status === 409) {
+                        if ((err as { status?: number }).status === 409 || /foreign key|still referenced/i.test((err as Error).message)) {
                           throw new Error('This meeting is linked to other meetings or action items, so it can’t be deleted. Cancel it instead.');
                         }
                         throw err;
