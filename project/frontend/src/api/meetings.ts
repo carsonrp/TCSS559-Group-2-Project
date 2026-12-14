@@ -200,6 +200,56 @@ export function updateMeeting(id: number, changes: Partial<Pick<MeetingDetail, '
   });
 }
 
+// ---- Dependencies and readiness ----
+
+export type DependencyStatus = 'satisfied' | 'pending' | 'violated' | string;
+
+interface MeetingRef {
+  id: number;
+  title: string;
+  start_time: string;
+  end_time: string;
+  status: MeetingStatus;
+}
+
+export interface MeetingDependencies {
+  meeting: MeetingRef;
+  upstream: { dependency_id: number; min_gap_hours: number; upstream: MeetingRef; status: DependencyStatus }[];
+  downstream: { dependency_id: number; min_gap_hours: number; meeting: MeetingRef; status: DependencyStatus }[];
+}
+
+export interface ReadinessItem {
+  prerequisite_id: number;
+  kind: 'action_item' | 'document' | string;
+  title: string;
+  due_date: string | null;
+  reason: string;
+}
+
+export interface Readiness {
+  meeting_id: number;
+  status: 'ready' | 'at_risk' | 'not_ready';
+  blocking: ReadinessItem[];
+  at_risk: ReadinessItem[];
+  counts: { required: number; required_done: number; optional_open: number };
+}
+
+export function fetchDependencies(meetingId: number) {
+  return request<MeetingDependencies>(`/api/meetings/${meetingId}/dependencies`);
+}
+
+/** POST /api/meetings/{id}/dependencies. The Monolith rejects loops, duplicates and gaps that the schedule breaks. */
+export function addDependency(meetingId: number, upstreamMeetingId: number, minGapHours: number) {
+  return request<unknown>(`/api/meetings/${meetingId}/dependencies`, {
+    method: 'POST',
+    body: JSON.stringify({ upstream_meeting_id: upstreamMeetingId, min_gap_hours: minGapHours }),
+  });
+}
+
+export function fetchReadiness(meetingId: number) {
+  return request<Readiness>(`/api/meetings/${meetingId}/readiness`);
+}
+
 // ---- Action items ----
 
 export type ActionItemStatus = 'proposed' | 'open' | 'done' | 'dropped' | 'rejected';

@@ -5,6 +5,7 @@ import MeetingInsightsSection from '../Insights/MeetingInsightsSection';
 import { isAdmin, useSession } from '../api/auth';
 import AiBriefingSection from '../AI/AiBriefingSection';
 import ActionItemsSection from '../AI/ActionItemsSection';
+import DependenciesSection from './DependenciesSection';
 
 interface Props {
   meetingId: number;
@@ -84,6 +85,8 @@ export default function MeetingDetails({ meetingId, onClose, onChanged }: Props)
                 </li>
               ))}
             </ul>
+
+            <DependenciesSection key={meeting.start_time} meeting={meeting} />
 
             {admin && <MeetingInsightsSection meetingId={meeting.id} />}
 
