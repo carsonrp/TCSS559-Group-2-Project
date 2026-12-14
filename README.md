@@ -18,7 +18,7 @@ The graded submission is tagged [`submitted-2026-12-11`](https://github.com/cars
 - Backend: deleting a meeting that others depend on returns 409 instead of a database error
 - Sample data: seeded meetings moved into Pacific working hours
 
-Walkthrough of the full user flow in the app: PASTE_YOUR_LINK
+Walkthrough of the full user flow in the app: https://drive.google.com/drive/folders/1hOoRur4G_8UA6NbMzbjW3Yjt7zb-1N4R?usp=sharing
 
 Start the full local stack from the `project` folder, where
 `docker-compose.yml` lives (Compose reads `.env` from that folder):
