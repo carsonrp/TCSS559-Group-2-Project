@@ -5,6 +5,8 @@ import MeetingInsightsSection from '../Insights/MeetingInsightsSection';
 import { isAdmin, useSession } from '../api/auth';
 import AiBriefingSection from '../AI/AiBriefingSection';
 import ActionItemsSection from '../AI/ActionItemsSection';
+import DependenciesSection from './DependenciesSection';
+import { AttendeeList, MeetingActions } from './MeetingEditor';
 
 interface Props {
   meetingId: number;
@@ -21,6 +23,7 @@ export default function MeetingDetails({ meetingId, onClose, onChanged }: Props)
   const admin = isAdmin(useSession());
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [itemsVersion, setItemsVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -73,22 +76,32 @@ export default function MeetingDetails({ meetingId, onClose, onChanged }: Props)
 
             {meeting.description && <p className="panel-description">{meeting.description}</p>}
 
+            <MeetingActions
+              key={meeting.id}
+              meeting={meeting}
+              onSaved={handleRescheduled}
+              onDeleted={() => {
+                onChanged?.();
+                onClose();
+              }}
+            />
+
             <h3 className="panel-heading">Organizer</h3>
             <PersonRow name={meeting.organizer.name} sub={`${meeting.organizer.role} · ${meeting.organizer.email}`} />
 
             <h3 className="panel-heading">Attendees ({meeting.attendees.length})</h3>
-            <ul className="people">
-              {meeting.attendees.map((a) => (
-                <li key={a.user_id}>
-                  <PersonRow name={a.name} sub={`${a.role} · ${a.timezone}`} tag={a.required ? undefined : 'Optional'} />
-                </li>
-              ))}
-            </ul>
+            <AttendeeList
+              meeting={meeting}
+              onChanged={handleRescheduled}
+              renderPerson={(a) => <PersonRow name={a.name} sub={`${a.role} · ${a.timezone}`} tag={a.required ? undefined : 'Optional'} />}
+            />
+
+            <DependenciesSection key={meeting.start_time} meeting={meeting} refreshKey={itemsVersion} />
 
             {admin && <MeetingInsightsSection meetingId={meeting.id} />}
 
             <AiBriefingSection meeting={meeting} onRescheduled={handleRescheduled} />
-            <ActionItemsSection meeting={meeting} />
+            <ActionItemsSection meeting={meeting} onItemsChanged={() => setItemsVersion((v) => v + 1)} />
           </>
         )}
       </aside>

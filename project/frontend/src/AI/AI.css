@@ -108,6 +108,7 @@
 .ai-status-proposed { border-color: var(--accent-ring); color: var(--accent-strong); }
 .ai-status-open { border-color: var(--ok); color: var(--ok); }
 .ai-status-done { background: var(--ok); border-color: var(--ok); color: #fff; }
+.ai-status-blocked { border-color: var(--error-text); color: var(--error-text); }
 
 .ai-details { margin-top: 10px; font-size: 13px; color: var(--text-muted); }
 .ai-details summary { cursor: pointer; }
