@@ -45,7 +45,7 @@ function formatDue(due: string | null) {
 // proposes items from notes (checked against the notes and participants), the
 // user picks which to keep, and the picked ones are saved to the Monolith as
 // "proposed" until someone confirms them.
-export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail }) {
+export default function ActionItemsSection({ meeting, onItemsChanged }: { meeting: MeetingDetail; onItemsChanged?: () => void }) {
   const people = useMemo(() => {
     const map = new Map<number, string>([[meeting.organizer_id, meeting.organizer.name]]);
     meeting.attendees.forEach((a) => map.set(a.user_id, a.name));
@@ -77,6 +77,7 @@ export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail
       const updated = await updateActionItemStatus(item.id, status);
       setItems((current) => current?.map((i) => (i.id === item.id ? { ...i, ...updated } : i)) ?? null);
       setListError(null);
+      onItemsChanged?.();
     } catch (err) {
       setListError((err as Error).message);
     } finally {
@@ -104,6 +105,7 @@ export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail
       setNewOwner('');
       setNewDue('');
       load();
+      onItemsChanged?.();
     } catch (err) {
       setListError((err as Error).message);
     } finally {
@@ -122,6 +124,7 @@ export default function ActionItemsSection({ meeting }: { meeting: MeetingDetail
       setItems((current) => current?.map((i) => (i.id === updated.id ? { ...i, ...updated } : i)) ?? null);
       setEditing(null);
       setListError(null);
+      onItemsChanged?.();
     } catch (err) {
       setListError((err as Error).message);
     } finally {

@@ -23,6 +23,7 @@ export default function MeetingDetails({ meetingId, onClose, onChanged }: Props)
   const admin = isAdmin(useSession());
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [itemsVersion, setItemsVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -95,12 +96,12 @@ export default function MeetingDetails({ meetingId, onClose, onChanged }: Props)
               renderPerson={(a) => <PersonRow name={a.name} sub={`${a.role} · ${a.timezone}`} tag={a.required ? undefined : 'Optional'} />}
             />
 
-            <DependenciesSection key={meeting.start_time} meeting={meeting} />
+            <DependenciesSection key={meeting.start_time} meeting={meeting} refreshKey={itemsVersion} />
 
             {admin && <MeetingInsightsSection meetingId={meeting.id} />}
 
             <AiBriefingSection meeting={meeting} onRescheduled={handleRescheduled} />
-            <ActionItemsSection meeting={meeting} />
+            <ActionItemsSection meeting={meeting} onItemsChanged={() => setItemsVersion((v) => v + 1)} />
           </>
         )}
       </aside>

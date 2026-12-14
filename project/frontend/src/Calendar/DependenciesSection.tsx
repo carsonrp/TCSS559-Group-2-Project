@@ -17,7 +17,7 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeri
 const READINESS_LABEL = { ready: 'Ready', at_risk: 'At risk', not_ready: 'Not ready' };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export default function DependenciesSection({ meeting }: { meeting: MeetingDetail }) {
+export default function DependenciesSection({ meeting, refreshKey }: { meeting: MeetingDetail; refreshKey?: number }) {
   const [deps, setDeps] = useState<MeetingDependencies | null>(null);
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [candidates, setCandidates] = useState<MeetingSummary[]>([]);
@@ -42,7 +42,7 @@ export default function DependenciesSection({ meeting }: { meeting: MeetingDetai
       .catch((err) => setError((err as Error).message));
   }, [meeting.id]);
 
-  useEffect(load, [load]);
+  useEffect(load, [load, refreshKey]);
 
   const loadOpenItems = useCallback(() => {
     fetchOpenActionItems()
